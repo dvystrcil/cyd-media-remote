@@ -1,0 +1,12 @@
+[Unit]
+Description=CYD Media Remote: PipeWire bass/treble EQ filter
+After=pipewire.service wireplumber.service
+BindsTo=pipewire.service
+
+[Service]
+ExecStart=/usr/bin/pipewire -c %h/.config/cyd-media-remote/cyd-eq.conf
+Restart=on-failure
+RestartSec=2
+
+[Install]
+WantedBy=pipewire.service
