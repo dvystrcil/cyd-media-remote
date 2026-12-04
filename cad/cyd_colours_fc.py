@@ -1,4 +1,4 @@
-# GUI pass, run once (no window):  heavy-run.sh xvfb-run -a $APP $PWD/cad/cyd_colours_fc.py
+# GUI pass, run once (no window):  xvfb-run -a $APP $PWD/cad/cyd_colours_fc.py
 # Reads the colours of LCDwiki's ES3C28P STEP (vendor/ES3C28P_3D.step) and writes each solid's colour to
 # vendor/ES3C28P_colours.json, so the headless stand_fc.py can colour the CYD without a GUI.
 # Only ImportGui keeps a STEP's colours (Import.insert / Part.read drop them; vt350 LESSONS.md, lite-75): it gives each

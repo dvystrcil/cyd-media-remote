@@ -1,9 +1,10 @@
 # Desk stand for the Freenove FNK0104B 2.8" ESP32-S3 display (CYD Media Remote).
 #
-# Run (FreeCAD AppImage, through the heavy-job queue):
-#   APP=/home/dan/FreeCAD/FreeCAD_26.3rc2-Linux-x86_64.AppImage
-#   ~/.claude/scripts/heavy-run.sh xvfb-run -a $APP $PWD/cad/stand_fc.py   (GUI, no window: the assembly's colours)
-#   ~/.claude/scripts/heavy-run.sh $APP freecadcmd $PWD/cad/stand_fc.py      (headless: everything but colours)
+# Run (FreeCAD 1.x; APP = your FreeCAD AppImage or binary):
+#   xvfb-run -a $APP $PWD/cad/stand_fc.py   (GUI, no window: the assembly's colours)
+#   $APP freecadcmd $PWD/cad/stand_fc.py    (headless: everything but colours)
+# Needs the vt350 helpers (https://github.com/dvystrcil/vt350; VT350_REPO, default ~/Code/vt350). The assembly also needs
+# LCDwiki's board model, unzipped from https://www.lcdwiki.com/res/ES3C28P/ES3C28P_3D.zip to $STAND_OUT/vendor/ES3C28P_3D.step.
 # Writes stand.FCStd, stand.step, stand.stl to ~/Documents/cyd-media-remote (STAND_OUT) and prints a check report; exits non-zero if a check fails.
 #
 # Board (LCDwiki ES3C28P outline drawing, Datasheet/ES3C28P_ES2N28P_Specification_V1.0.pdf p13):
@@ -26,7 +27,7 @@ import FreeCAD as App
 import Part
 import Mesh
 
-VT350 = os.environ.get("VT350_REPO", "/home/dan/Code/vt350")
+VT350 = os.environ.get("VT350_REPO", os.path.expanduser("~/Code/vt350"))
 sys.path.insert(0, os.path.join(VT350, "platform/freecad"))
 sys.path.insert(0, os.path.join(VT350, "cad/passes"))
 os.environ["LITE86_AS_LIB"] = "1"

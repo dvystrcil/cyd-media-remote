@@ -19,7 +19,8 @@ flowchart LR
 | `host/cyd-eq.conf` | PipeWire filter-chain: two-band EQ, a WirePlumber smart filter |
 | `host/cyd-eq.py` | Serial → EQ gains bridge; keeps the EQ in front of the current default output |
 | `host/70-cyd-media-remote.rules` | udev: desktop user can open the board's serial port; `/dev/cyd-media-remote` |
-| `factory-backup/` | Full factory flash (16 MB) + sha256. Restore: `esptool --port /dev/ttyACM0 write-flash 0 factory-16MB.bin` |
+| `factory-backup/` | sha256 of a full factory flash (16 MB; the image itself isn't in git). Restore: `esptool --port /dev/ttyACM0 write-flash 0 factory-16MB.bin` |
+| `cad/` | FreeCAD scripts for the desk stand (below) |
 
 ## Use
 
@@ -45,6 +46,26 @@ The board also logs `TOUCH raw=… at=…` and `KEY 0x00E2` lines, one per tap/k
 
 If upload can't find the board: unplug, hold **BOOT**, plug in, release BOOT, `pio run -t upload`, then tap **RST**.
 In download mode the screen keeps its last image, so a frozen UI doesn't mean it failed.
+
+## Stand
+
+A 3D-printed desk stand that holds the board at a 15° lean, with four M3 × 12 button-head screws and M3 nuts in
+pockets on the back. It prints standing on its base with no supports.
+
+**See it in 3D:** [the stand](https://fc-gallery.sirddail.net/#/m/cyd-stand/2) and
+[the stand with the board, screws and nuts](https://fc-gallery.sirddail.net/#/m/cyd-stand-assembly/2), in
+[fc-gallery](https://fc-gallery.sirddail.net), a read-only [fc-viewer](https://github.com/dvystrcil/fc-viewer).
+Download STL works from the viewer.
+
+`cad/stand_fc.py` builds it and checks it: the fit of the screws, nuts and board, overhangs, and a clean mesh. It writes
+`stand.stl`, `stand.step` and `stand.FCStd` to `~/Documents/cyd-media-remote` (`STAND_OUT`), and exits non-zero if a
+check fails. It uses the printing helpers from [vt350](https://github.com/dvystrcil/vt350) (`VT350_REPO`). With LCDwiki's
+board model ([ES3C28P_3D.zip](https://www.lcdwiki.com/res/ES3C28P/ES3C28P_3D.zip), unzipped to
+`$STAND_OUT/vendor/`) it also builds the assembly. Run `cad/cyd_colours_fc.py` once first if you want it coloured.
+
+```sh
+xvfb-run -a $FREECAD $PWD/cad/stand_fc.py        # $FREECAD: your FreeCAD 1.x AppImage or binary
+```
 
 ## Notes
 
