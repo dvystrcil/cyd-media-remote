@@ -1,0 +1,4 @@
+.pio/
+__pycache__/
+# 16 MB factory flash image: keep locally, don't commit
+factory-backup/*.bin

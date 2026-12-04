@@ -1,0 +1,7 @@
+# Any Espressif USB device (vendor 303a): our firmware (303a:1001 "CYD Media Remote"), the ROM
+# download mode over USB-Serial/JTAG (303a:1001) and over USB-OTG (303a:0009, after "BOOTLOADER").
+# Lets the logged-in desktop user open the serial port without the dialout group. Install:
+#   sudo cp host/70-cyd-media-remote.rules /etc/udev/rules.d/ && sudo udevadm control --reload && sudo udevadm trigger
+SUBSYSTEM=="tty", ATTRS{idVendor}=="303a", TAG+="uaccess"
+# Stable name for the bridge, only when our firmware is running
+SUBSYSTEM=="tty", ATTRS{idVendor}=="303a", ATTRS{idProduct}=="1001", ATTRS{product}=="CYD Media Remote", SYMLINK+="cyd-media-remote"

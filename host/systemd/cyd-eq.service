@@ -1,0 +1,12 @@
+[Unit]
+Description=CYD Media Remote: board sliders -> PipeWire EQ bridge
+After=cyd-eq-filter.service
+Wants=cyd-eq-filter.service
+
+[Service]
+ExecStart=/usr/bin/python3 %h/.config/cyd-media-remote/cyd-eq.py
+Restart=always
+RestartSec=2
+
+[Install]
+WantedBy=default.target
