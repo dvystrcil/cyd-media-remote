@@ -12,8 +12,8 @@
 # Writes kbmount-leg.stl, kbmount-plate.stl (each in its print orientation), kbmount-{leg,plate}.step/.FCStd (the
 # finished solid, for editing by hand: as printed, plus "-inplace" in the model frame), kbmount-assembly.FCStd and
 # kbmount-report.txt to ~/Documents/cyd-media-remote (STAND_OUT); exits non-zero if a check fails. Needs the vt350 helpers
-# (VT350_REPO, default ~/Code/vt350; the leg's history needs platform/freecad/paramdoc.py, vt350#402: until it merges, point
-# VT350_REPO at a checkout of its branch feat/paramdoc); the assembly uses LCDwiki's board STEP at
+# (VT350_REPO, default ~/Code/vt350, at or after 3bb060f: the leg's history needs platform/freecad/paramdoc.py, vt350#402);
+# the assembly uses LCDwiki's board STEP at
 # $STAND_OUT/vendor/ES3C28P_3D.step.
 #
 # The leg is built as an editable history (kbmount-leg.FCStd: the Params sheet, 10 sketches, pads and pockets) and the
