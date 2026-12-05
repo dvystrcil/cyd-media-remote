@@ -165,6 +165,125 @@ def lean_v(v):
     return App.Rotation(V(1, 0, 0), -TILT).multVec(v)
 
 
+# ================= Fasteners workbench parts ===================================================================
+FASTENERS_MOD = os.environ.get("FASTENERS_MOD", os.path.expanduser("~/.local/share/FreeCAD/v26-3/Mod/fasteners"))
+
+
+def make_fastener(doc, kind, dia, length=None):
+    """A Fasteners workbench part (FSScrewObject) in doc: unthreaded, its length from the table or Custom."""
+    if FASTENERS_MOD not in sys.path:
+        sys.path.insert(0, FASTENERS_MOD)
+    import FastenersCmd
+    o = doc.addObject("Part::FeaturePython", "Fastener")
+    FastenersCmd.FSScrewObject(o, kind, None)
+    o.Diameter = dia
+    if length is not None:
+        opts = o.getEnumerationsOfProperty("Length")
+        if f"{length:g}" in opts:
+            o.Length = f"{length:g}"
+        else:
+            o.Length = "Custom"
+            o.LengthCustom = length
+    if "Thread" in o.PropertiesList:
+        o.Thread = False
+    if App.GuiUp:
+        FastenersCmd.FSViewProviderTree(o.ViewObject)
+    doc.recompute()
+    return o
+
+
+def built_length(o):
+    if "Length" not in o.PropertiesList:
+        return None
+    if o.Length == "Custom":
+        return float(o.LengthCustom)
+    return float(str(o.Length).replace("mm", "").strip())
+
+
+def corner_phase(shape):
+    """The angle (deg, mod 60) of a hex nut's corners about its own Z axis."""
+    far = max(shape.Vertexes, key=lambda v: v.Point.x ** 2 + v.Point.y ** 2)
+    return math.degrees(math.atan2(far.Point.y, far.Point.x)) % 60
+
+
+# ================= the assembly as a build guide ============================================================
+def _leaves(g):
+    for m in g.Group:
+        if m.TypeId == "App::DocumentObjectGroup":
+            yield from _leaves(m)
+        else:
+            yield m
+
+
+def _centre(o):
+    if o.TypeId == "App::DocumentObjectGroup":
+        b = App.BoundBox()
+        for m in _leaves(o):
+            b.add(_world(m).BoundBox)
+        return b.Center
+    return _world(o).BoundBox.Center
+
+
+def _world(o):
+    sh = o.Shape.copy()
+    if o.TypeId == "Part::FeaturePython":          # Fasteners: the placement is on the object, not in its shape
+        sh.Placement = o.Placement
+    return sh
+
+
+def explode_offsets(top, f=1.0):
+    """fc-viewer's explode (web/lib/viewer3d.js applyExplode): each node moves by (its centre - its parent's) x 1.6 f,
+    on top of its parent's move. Returns {leaf: world offset}."""
+    out = {}
+
+    def walk(n, parent_c, acc):
+        c = _centre(n)
+        acc = acc + (c - parent_c) * (1.6 * f)
+        if n.TypeId == "App::DocumentObjectGroup":
+            for m in n.Group:
+                walk(m, c, acc)
+        else:
+            out[n] = acc
+    c0 = _centre(top)
+    for m in top.Group:
+        walk(m, c0, V(0, 0, 0))
+    return out
+
+
+def check_explode(doc, top):
+    off = explode_offsets(top)
+    for g in doc.Objects:
+        if g.TypeId != "App::DocumentObjectGroup" or "fastening" not in g.Label:
+            continue
+        screw = next(m for m in g.Group if "screw" in m.Role)
+        nut = next(m for m in g.Group if "nut" in m.Role)
+        ax = screw.Placement.Rotation.multVec(V(0, 0, -1))          # head -> tip
+        apart = (off[nut] - off[screw]).dot(ax)
+        side = (off[nut] - off[screw] - ax * apart).Length
+        check(apart > 3 and side < 0.15 * apart,   # tilted parts: their boxes' centres sit a little off the axis
+              f"explode: {g.Label.split(':')[0]}: the nut moves {apart:.1f} off the screw's tip "
+              f"along its axis ({side:.2f} sideways)")
+    leg = next(o for o in doc.Objects if o.Label == "Leg (printed)")
+    plate = next(o for o in doc.Objects if o.Label == "Plate (printed)")
+    check((off[plate] - off[leg]).z > 3, f"explode: the plate lifts {(off[plate] - off[leg]).z:.1f} off the leg")
+
+
+def parts_list(doc, top):
+    """What to buy and print, from the tree: printed parts, the board, the pads and the Fasteners parts by type."""
+    from collections import Counter
+    n = Counter()
+    for o in _leaves(top):
+        if o.TypeId == "Part::FeaturePython":
+            n[f"{o.Label.split('-')[0]} {'BHCS ISO 7380-1' if 'Screw' in o.Label else 'hex nut ISO 4032'}"] += 1
+        elif o.Label.startswith("Pad"):
+            n["rubber pad 7.7 dia x 1.7 (adhesive)"] += 1
+        elif o.Label.startswith("CYD"):
+            n["CYD board ESP32-2432S028 (2.8 in, LCDwiki ES3C28P)"] += 1
+        else:
+            n[o.Label.replace(" (printed)", "").lower() + ": print kbmount-" + o.Label.split()[0].lower() + ".stl"] += 1
+    return [f"{k} x {v}" for k, v in sorted(n.items())]
+
+
 # ================= the leg ====================================================================
 def zcyl(r, x, y, z0, z1):
     return Part.makeCylinder(r, z1 - z0, V(x, y, z0), UP)
@@ -583,11 +702,45 @@ try:
              ("Keyboard back edge (stand-in)", kb, (0.12, 0.12, 0.13)), ("Desk", desk, (0.45, 0.25, 0.15))]
     parts += [(f"Pad {i + 1}", p, (0.2, 0.2, 0.2)) for i, p in enumerate(pads)]
     parts += [(f"Cable {i + 1}", c, (0.05, 0.05, 0.05)) for i, c in enumerate(cables)]
-    for i, (x, y) in enumerate(JOINTS):
-        head = Part.makeCylinder(CP.BTN_HEAD_D / 2, 1.65, V(x, y, HEAD_Z - 1.65), UP)
-        parts.append((f"Joint screw M3x12 {i + 1}", head.fuse(Part.makeCylinder(1.5, JOINT_L, V(x, y, HEAD_Z), UP)), (0.12, 0.12, 0.13)))
-    for i, nb in enumerate(joint_nut_bodies()):
-        parts.append((f"Joint nut M3 {i + 1}", rigid(nb, PLATE_PLACE), (0.75, 0.76, 0.78)))
+    # Fasteners: the Fasteners workbench's own parts (owner: "the same from the freecad library"), as in vt350's
+    # cad/passes/rebuild_fasteners.py. A screw's origin is the underside of its head, shank down -Z; a nut sits on
+    # z=0 going +Z. Each nut is turned about its axis so its corners match its printed pocket.
+    lean_pl = App.Placement(V(0, 0, FLANGE_T), App.Rotation(V(1, 0, 0), -TILT))
+    fs = []          # (label, type, diameter, length or None, global placement of the fastener's own frame, corner phase)
+    for i, (x, y) in enumerate(JOINTS):    # from below, through the foot's access holes: shank up
+        fs.append((f"Joint screw M3x{JOINT_L:g} BHCS {i + 1}", "ISO7380-1", "M3", JOINT_L,
+                   App.Placement(V(x, y, HEAD_Z), App.Rotation(V(1, 0, 0), 180)), None))
+        fs.append((f"Joint nut M3 {i + 1}", "ISO4032", "M3", None,
+                   PLATE_PLACE.multiply(App.Placement(V(x + PLATE_W / 2, y, FLANGE_T - CP.NUT_DEPTH), App.Rotation())), 0.0))
+    front = -CP.STANDOFF_H - CP.PCB_T                   # the PCB's front face (upright plate frame): the heads' seat
+    for i, (hx, hz) in enumerate(CP.holes):            # the board's 4 screws through the PCB into the plate's nuts
+        fs.append((f"Board screw M3x{CP.SCREW_L:g} BHCS {i + 1}", "ISO7380-1", "M3", CP.SCREW_L,
+                   PLATE_PLACE.multiply(lean_pl).multiply(App.Placement(V(hx, front, hz), App.Rotation(V(1, 0, 0), 90))), None))
+        fs.append((f"Board nut M3 {i + 1}", "ISO4032", "M3", None,
+                   PLATE_PLACE.multiply(lean_pl).multiply(
+                       App.Placement(V(hx, CP.PLATE_T - CP.NUT_DEPTH, hz), App.Rotation(V(1, 0, 0), -90))), 30.0))
+    fdoc = App.newDocument("kbmount_fasteners")
+    fs_objs = []
+    for label, kind, dia, length, gpl, phase in fs:
+        o = make_fastener(fdoc, kind, dia, length)
+        o.Label2 = label                               # Fasteners rewrites Label on every recompute ("M3x12-Screw")
+        o.addProperty("App::PropertyString", "Role", "Mount", "what this fastener holds")
+        o.Role = label
+        rot = App.Rotation()
+        if phase is not None:                          # turn the nut's corners onto the pocket's
+            rot = App.Rotation(UP, phase - corner_phase(o.Shape))
+        o.Placement = gpl.multiply(App.Placement(V(0, 0, 0), rot))
+        fs_objs.append(o)
+    fdoc.recompute()
+    for o, (label, kind, dia, length, _, _) in zip(fs_objs, fs):
+        built = built_length(o)
+        check(length is None or (built is not None and abs(built - length) < 0.01),
+              f"{label}: Fasteners {kind} {dia}" + (f", length {built:g} (wanted {length:g})" if length else ""))
+        sh = o.Shape.copy()
+        sh.Placement = o.Placement
+        ov = plate_m.common(sh).Volume + leg.common(sh).Volume
+        check(ov < 0.01, f"{label} clear of the printed parts ({ov:.3f} mm3)")
+    check(len(fs_objs) == 12, f"assembly: {len(fs_objs)} Fasteners parts (4 board screws + 4 nuts, 2 joint screws + 2 nuts)")
     CYD_STEP = os.path.join(OUT, "vendor/ES3C28P_3D.step")
     if os.path.exists(CYD_STEP):
         cyd = Part.read(CYD_STEP)
@@ -604,17 +757,62 @@ try:
         parts.append(("CYD (LCDwiki ES3C28P STEP)", cyd, (0.10, 0.10, 0.11)))
     else:
         say(f"assembly: no {CYD_STEP}, board left out")
+    # The assembly's tree is the build guide in fc-viewer / fc-gallery (owner: someone making it from the gallery
+    # needs the parts list and to see how it goes together with the explode slider). The viewer explodes by tree
+    # level: each node moves from its parent's centre by (its centre - the parent's) x 1.6 x the slider. So each
+    # screw and its nut are one group (they then part along their axis), each fastened sub-assembly is a group, and
+    # the stand-ins (desk, keyboard, cables: not parts) are kept apart.
     adoc = App.newDocument("kbmount_assembly")
+    made = {}
     for name, shp, rgb in parts:
         o = adoc.addObject("Part::Feature", "Part")
         o.Label = name
         o.Shape = shp
         o.addProperty("App::PropertyString", "WantColour", "Look")
         o.WantColour = "%.3f %.3f %.3f" % rgb
+        made[name] = o
+    for o in fs_objs:                                  # the Fasteners parts themselves, editable in the workbench
+        c = adoc.copyObject(o)
+        c.Label2 = o.Role
+        c.addProperty("App::PropertyString", "WantColour", "Look")
+        c.WantColour = "0.75 0.76 0.78" if "nut" in o.Role else "0.12 0.12 0.13"
+        made[o.Role] = c
     adoc.recompute()
+
+    def group(label, members, parent=None):
+        g = adoc.addObject("App::DocumentObjectGroup", "Group")
+        g.Label = label
+        for m in members:
+            g.addObject(m)
+        if parent is not None:
+            parent.addObject(g)
+        return g
+    top = group("CYD keyboard mount", [])
+    group("Leg assembly: printed leg + 4 rubber pads (7.7 x 1.7, in the foot's recesses)",
+          [made["Leg (printed)"]] + [made[f"Pad {i + 1}"] for i in range(len(pads))], top)
+    plate_g = group("Plate assembly: printed plate + CYD (ESP32-2432S028) on 4 x M3x12 BHCS + 4 x M3 nut",
+                    [made["Plate (printed)"]] + ([made["CYD (LCDwiki ES3C28P STEP)"]] if "CYD (LCDwiki ES3C28P STEP)" in made else []), top)
+    for i in range(len(CP.holes)):
+        group(f"Board fastening {i + 1}: M3x12 BHCS through the board, M3 nut in the plate",
+              [made[f"Board screw M3x{CP.SCREW_L:g} BHCS {i + 1}"], made[f"Board nut M3 {i + 1}"]], plate_g)
+    joint_g = group("Leg-to-plate joint: 2 x M3x12 BHCS from under the shelf, 2 x M3 nut in the flange", [], top)
+    for i in range(len(JOINTS)):
+        group(f"Joint fastening {i + 1}: M3x12 BHCS up through the shelf, M3 nut in the plate's flange",
+              [made[f"Joint screw M3x{JOINT_L:g} BHCS {i + 1}"], made[f"Joint nut M3 {i + 1}"]], joint_g)
+    group("Stand-ins, not parts: desk, keyboard's back edge, the 2 USB cables",
+          [made["Desk"], made["Keyboard back edge (stand-in)"]] + [made[f"Cable {i + 1}"] for i in range(len(cables))])
+    adoc.recompute()
+    check_explode(adoc, top)
+    bom = parts_list(adoc, top)
+    for line in bom:
+        say("parts list: " + line)
+    with open(os.path.join(OUT, "kbmount-parts.txt"), "w") as f:
+        f.write("\n".join(bom) + "\n")
     if App.GuiUp:
         App.Gui.updateGui()
         for o in adoc.Objects:
+            if not hasattr(o, "WantColour"):
+                continue
             mat = App.Material()
             r, g, b = (float(v) for v in o.WantColour.split())
             mat.DiffuseColor = (r, g, b, 0.0)
