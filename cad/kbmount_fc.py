@@ -210,6 +210,13 @@ def corner_phase(shape):
     return math.degrees(math.atan2(far.Point.y, far.Point.x)) % 60
 
 
+def saved_document_xml(path):
+    """The Document.xml of a saved .FCStd, as written (what fc-viewer and FreeCAD will read)."""
+    import zipfile
+    with zipfile.ZipFile(path) as z:
+        return z.read("Document.xml").decode("utf-8")
+
+
 # ================= the assembly as a build guide ============================================================
 def _leaves(g):
     for m in g.Group:
@@ -298,6 +305,7 @@ def annotate_build(doc, top, stand_g, made):
             move(o, V(0, 0, 60))                        # up out of the flange's pocket, above the lifted plate
     if "CYD (LCDwiki ES3C28P STEP)" in made:
         move(made["CYD (LCDwiki ES3C28P STEP)"], board_n * -20)   # the board off its standoffs
+        CP.vendor_licence(made["CYD (LCDwiki ES3C28P STEP)"])     # LCDwiki's model, not ours
 
 
 def explode_offsets(top, f=1.0):
@@ -718,6 +726,7 @@ try:
             po.Label = name + (" (in place: X across the keyboard, Y back, Z up, desk at 0)" if suffix else " (as printed)")
             po.Shape = solid
             pdoc.recompute()
+            CP.licence(pdoc)
             pdoc.saveAs(os.path.join(OUT, name + suffix + ".FCStd"))
             Part.export([po], os.path.join(OUT, name + suffix + ".step"))
             back = Part.read(os.path.join(OUT, name + suffix + ".step"))
@@ -730,6 +739,7 @@ try:
             if LEG_FROM:
                 say(f"leg: {LEG_FROM} left as it is (its baked solids not refreshed)")
             else:
+                CP.licence(ldoc)
                 ldoc.saveAs(os.path.join(OUT, "kbmount-leg.FCStd"))
                 say("leg: kbmount-leg.FCStd holds the history (Params sheet, sketches, features) + the baked solids")
         m = Mesh.Mesh(stl)
@@ -817,7 +827,7 @@ try:
         clash = sum(plate_m.common(s).Volume + kb.common(s).Volume + leg.common(s).Volume for s in near)
         check(clash < 0.01, f"CYD (STEP) clear of the plate, leg and keyboard ({clash:.3f} mm3)")
         say(f"CYD: lowest point {cyd.BoundBox.ZMin:.1f} above the desk ({cyd.BoundBox.ZMin - KB_TOP:+.1f} vs the keyboard's back edge)")
-        parts.append(("CYD (LCDwiki ES3C28P STEP)", cyd, (0.10, 0.10, 0.11)))
+        parts.append(("CYD (LCDwiki ES3C28P STEP)", cyd, (0.10, 0.10, 0.11)))   # its own terms: annotate_build
     else:
         say(f"assembly: no {CYD_STEP}, board left out")
     # The assembly's tree is the build guide in fc-viewer / fc-gallery (owner: someone making it from the gallery
@@ -884,7 +894,14 @@ try:
             o.ViewObject.ShapeAppearance = [mat]
             if o.Label.startswith("Desk") or o.Label.startswith("Keyboard"):
                 o.ViewObject.Transparency = 60
+    CP.licence(adoc)
     adoc.saveAs(os.path.join(OUT, "kbmount-assembly.FCStd"))
+    for f in ("kbmount-assembly.FCStd", "kbmount-leg.FCStd", "kbmount-plate.FCStd"):
+        xml = saved_document_xml(os.path.join(OUT, f))
+        own = f'name="License" type="App::PropertyString"' in xml and f'<String value="{CP.LICENSE}"/>' in xml
+        check(own, f"{f}: saved with License {CP.LICENSE} ({CP.LICENSE_URL})")
+    xml = saved_document_xml(os.path.join(OUT, "kbmount-assembly.FCStd"))
+    check(CP.CYD_STEP_LICENSE[0] in xml, "kbmount-assembly.FCStd: LCDwiki's board model carries its own terms")
     say("assembly: kbmount-assembly.FCStd")
 except Exception:
     say(traceback.format_exc())

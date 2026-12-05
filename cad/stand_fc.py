@@ -190,6 +190,7 @@ doc = App.newDocument("cyd_stand")
 obj = doc.addObject("Part::Feature", "Stand")
 obj.Shape = stand
 doc.recompute()
+CP.licence(doc)
 doc.saveAs(os.path.join(OUT, "stand.FCStd"))
 Part.export([obj], os.path.join(OUT, "stand.step"))
 stl = os.path.join(OUT, "stand.stl")
@@ -334,6 +335,7 @@ if os.path.exists(CYD_STEP):
     parts += [(f"Nut M3 {i + 1}", nu, NUT_RGB) for i, nu in enumerate(nutsolids)]
     cyd_group = adoc.addObject("App::Part", "CYD")   # fc-viewer nests App::Parts
     cyd_group.Label = "CYD (LCDwiki ES3C28P STEP)"
+    CP.vendor_licence(cyd_group)
     coloured = 0
     for name, shp, rgb in parts:
         o = adoc.addObject("Part::Feature", "Part")
@@ -359,6 +361,7 @@ if os.path.exists(CYD_STEP):
         check(coloured == len(parts), f"colours set on {coloured} of {len(parts)} objects ({len(groups)} CYD colours)")
     else:
         say("assembly colours: headless run, none set (run with xvfb-run -a $APP for colours)")
+    CP.licence(adoc)
     adoc.saveAs(os.path.join(OUT, "stand-assembly.FCStd"))
     say("assembly: stand-assembly.FCStd")
 else:

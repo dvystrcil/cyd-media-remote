@@ -132,3 +132,30 @@ def nut_pockets():
 
 def nut_bodies():
     return [hex_prism(hx, hz, NUT_AF, PLATE_T - NUT_DEPTH + NUT_T, NUT_T) for hx, hz in holes]
+
+
+# ---- licence -----------------------------------------------------------------------------------------------------
+# The models (cad/, and every file these scripts write) are CC BY-NC 4.0, the owner's Printables licence (2026-12-05);
+# REUSE.toml says the same for the repo. FreeCAD keeps a document's licence in its own License / LicenseURL properties
+# ("All rights reserved" by default): set them on every document a script saves, so the file says its terms wherever
+# it goes, and fc-viewer / fc-gallery show them. A vendor's model inside keeps its own terms on its own object.
+LICENSE = "CC-BY-NC-4.0"
+LICENSE_URL = "https://creativecommons.org/licenses/by-nc/4.0/"
+AUTHOR = "dvystrcil"
+CYD_STEP_LICENSE = ("LCDwiki ES3C28P 3D model (lcdwiki.com): redistribution terms not stated",
+                    "https://www.lcdwiki.com/res/ES3C28P/ES3C28P_3D.zip")
+
+
+def licence(doc):
+    """Our licence on a document, before it is saved."""
+    doc.License = LICENSE
+    doc.LicenseURL = LICENSE_URL
+    doc.CreatedBy = AUTHOR
+
+
+def vendor_licence(obj, terms=CYD_STEP_LICENSE):
+    """A third-party model's own terms on its object (fc-viewer lists it under 'Under their own terms')."""
+    for name, value in (("License", terms[0]), ("LicenseURL", terms[1])):
+        if name not in obj.PropertiesList:
+            obj.addProperty("App::PropertyString", name, "Licence", "this part's own licence, not the model's")
+        setattr(obj, name, value)
