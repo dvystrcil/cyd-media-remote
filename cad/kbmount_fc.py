@@ -11,7 +11,11 @@
 #   ~/.claude/scripts/heavy-run.sh $APP freecadcmd $PWD/cad/kbmount_fc.py      (headless: everything but colours)
 # Writes kbmount-leg.stl, kbmount-plate.stl (each in its print orientation), kbmount-{leg,plate}.step/.FCStd (the
 # finished solid, for editing by hand: as printed, plus "-inplace" in the model frame), kbmount-assembly.FCStd and
-# kbmount-report.txt to ~/Documents/cyd-media-remote (STAND_OUT); exits non-zero if a check fails. Needs the vt350 helpers
+# kbmount-report.txt to ~/Documents/cyd-media-remote (STAND_OUT); exits non-zero if a check fails.
+# The assembly is the build guide for fc-viewer / fc-gallery (fc-viewer#24): its tree is the sub-assemblies, every part
+# to buy or print has a BOM string (the viewer's parts list; also kbmount-parts.txt), the fasteners are the Fasteners
+# workbench's ISO 7380-1 / ISO 4032 parts, and ExplodeDirection vectors make the explode slider take it apart in order
+# (annotate_build, check_explode). Needs the vt350 helpers
 # (VT350_REPO, default ~/Code/vt350, at or after 3bb060f: the leg's history needs platform/freecad/paramdoc.py, vt350#402);
 # the assembly uses LCDwiki's board STEP at
 # $STAND_OUT/vendor/ES3C28P_3D.step.
@@ -231,57 +235,116 @@ def _world(o):
     return sh
 
 
+BOM = {"Leg (printed)": "Leg, printed: kbmount-leg.stl",
+       "Plate (printed)": "Plate, printed: kbmount-plate.stl",
+       "CYD (LCDwiki ES3C28P STEP)": "CYD: LCDwiki ES3C28P, 2.8 in ESP32-S3 display",
+       "Pad": "Rubber pad, adhesive, 7.7 dia x 1.7",
+       "screw": "M3x12 button head screw, ISO 7380-1",
+       "nut": "M3 hex nut, ISO 4032"}
+
+
+def _set(o, name, kind, group, doc, value):
+    if name not in o.PropertiesList:
+        o.addProperty(kind, name, group, doc)
+    setattr(o, name, value)
+
+
+def annotate_build(doc, top, stand_g, made):
+    """The build guide fc-viewer reads (its web/lib/explode.js): a BOM string on every part someone has to buy or
+    print, and an ExplodeDirection (document frame, mm at the full slider) where the radial explode would be wrong:
+    the screws back out along their axes, the board comes off the plate, the plate lifts off the leg, the pads drop.
+    A zero vector pins a node (its group, the desk) so only the moves that mean something happen."""
+    def bom(o, text):
+        _set(o, "BOM", "App::PropertyString", "Parts list", "the parts-list line this part counts under", text)
+
+    def move(o, v):
+        _set(o, "ExplodeDirection", "App::PropertyVector", "Explode",
+             "fc-viewer: the exploded view moves this along the vector (mm at the full slider)", v)
+    for label, text in BOM.items():
+        for o in doc.Objects:
+            role = getattr(o, "Role", "")
+            if o.Label == label or (label == "Pad" and o.Label.startswith("Pad ")) or \
+                    (label in ("screw", "nut") and f" {label} " in f" {role} "):
+                bom(o, text)
+    zero = V(0, 0, 0)
+    for g in [top, stand_g] + [o for o in doc.Objects if o.TypeId == "App::DocumentObjectGroup"]:
+        move(g, zero)                                   # groups stay put unless told otherwise below
+    for o in stand_g.Group:
+        move(o, {"Desk": V(0, 0, -25), "Keyboard back edge (stand-in)": V(0, -90, 0)}.get(
+            o.Label, V(0, 0, 12) if o.Label.startswith("Cable") else zero))   # the keyboard steps forward, off the leg
+    move(made["Leg (printed)"], zero)
+    for o in doc.Objects:
+        if o.Label.startswith("Pad "):
+            move(o, V(0, 0, -10))                       # the pads come off the foot's underside
+    plate_g = next(g for g in top.Group if g.Label.startswith("Plate assembly"))
+    move(plate_g, V(0, 0, 45))                          # the plate lifts off the leg's shelf
+    move(made["Plate (printed)"], zero)
+    board_n = None
+    for o in doc.Objects:
+        role = getattr(o, "Role", "")
+        if not role:
+            continue
+        ax = o.Placement.Rotation.multVec(V(0, 0, -1)) if " screw " in f" {role} " else None   # head -> tip
+        if role.startswith("Board screw"):
+            board_n = ax
+            move(o, ax * -40)                           # out through the board, toward the screen side
+        elif role.startswith("Joint screw"):
+            move(o, V(0, 0, -25))                       # down out of the shelf, through the foot's access hole
+    for o in doc.Objects:
+        role = getattr(o, "Role", "")
+        if role.startswith("Board nut"):
+            move(o, board_n * 9)    # out of its pocket at the plate's back; the lower two clip the flange 11.5-13 out
+        elif role.startswith("Joint nut"):
+            move(o, V(0, 0, 60))                        # up out of the flange's pocket, above the lifted plate
+    if "CYD (LCDwiki ES3C28P STEP)" in made:
+        move(made["CYD (LCDwiki ES3C28P STEP)"], board_n * -20)   # the board off its standoffs
+
+
 def explode_offsets(top, f=1.0):
-    """fc-viewer's explode (web/lib/viewer3d.js applyExplode): each node moves by (its centre - its parent's) x 1.6 f,
-    on top of its parent's move. Returns {leaf: world offset}."""
+    """fc-viewer's explode (web/lib/explode.js): each node moves along its ExplodeDirection x f, or else by (its
+    centre - its parent's) x 1.6 f, on top of its parent's move. Returns {leaf: world offset} (orientation: identity)."""
     out = {}
 
     def walk(n, parent_c, acc):
         c = _centre(n)
-        acc = acc + (c - parent_c) * (1.6 * f)
+        d = getattr(n, "ExplodeDirection", None)
+        acc = acc + (d * f if d is not None else (c - parent_c) * (1.6 * f))
         if n.TypeId == "App::DocumentObjectGroup":
             for m in n.Group:
                 walk(m, c, acc)
         else:
             out[n] = acc
     c0 = _centre(top)
-    for m in top.Group:
-        walk(m, c0, V(0, 0, 0))
+    walk(top, c0, V(0, 0, 0))
     return out
 
 
 def check_explode(doc, top):
     off = explode_offsets(top)
-    for g in doc.Objects:
-        if g.TypeId != "App::DocumentObjectGroup" or "fastening" not in g.Label:
+    leg = next(o for o in off if o.Label == "Leg (printed)")
+    plate = next(o for o in off if o.Label == "Plate (printed)")
+    for o in off:
+        role = getattr(o, "Role", "")
+        if " screw " not in f" {role} ":
             continue
-        screw = next(m for m in g.Group if "screw" in m.Role)
-        nut = next(m for m in g.Group if "nut" in m.Role)
-        ax = screw.Placement.Rotation.multVec(V(0, 0, -1))          # head -> tip
-        apart = (off[nut] - off[screw]).dot(ax)
-        side = (off[nut] - off[screw] - ax * apart).Length
-        check(apart > 3 and side < 0.15 * apart,   # tilted parts: their boxes' centres sit a little off the axis
-              f"explode: {g.Label.split(':')[0]}: the nut moves {apart:.1f} off the screw's tip "
-              f"along its axis ({side:.2f} sideways)")
-    leg = next(o for o in doc.Objects if o.Label == "Leg (printed)")
-    plate = next(o for o in doc.Objects if o.Label == "Plate (printed)")
-    check((off[plate] - off[leg]).z > 3, f"explode: the plate lifts {(off[plate] - off[leg]).z:.1f} off the leg")
+        ax = o.Placement.Rotation.multVec(V(0, 0, -1))                # head -> tip
+        rel = off[o] - off[leg if role.startswith("Joint") else plate]  # against the part it screws into
+        back = -rel.dot(ax)
+        side = (rel + ax * back).Length
+        check(back > 12 and side < 0.01, f"explode: {role} backs out {back:.1f} along its own axis ({side:.2f} sideways)")
+    check((off[plate] - off[leg]).z > 30, f"explode: the plate lifts {(off[plate] - off[leg]).z:.1f} off the leg")
+    exploded = {o: _world(o).translated(off[o]) for o in off if getattr(o, "BOM", "")}
+    ps = list(exploded)
+    clash = [(a.Label2 or a.Label, b.Label2 or b.Label) for i, a in enumerate(ps) for b in ps[i + 1:]
+             if exploded[a].BoundBox.intersect(exploded[b].BoundBox) and exploded[a].common(exploded[b]).Volume > 0.01]
+    check(not clash, f"explode: at the full slider no two parts overlap ({clash})")
 
 
-def parts_list(doc, top):
-    """What to buy and print, from the tree: printed parts, the board, the pads and the Fasteners parts by type."""
+def parts_list(top):
+    """The parts list fc-viewer shows: every BOM entry under top, counted."""
     from collections import Counter
-    n = Counter()
-    for o in _leaves(top):
-        if o.TypeId == "Part::FeaturePython":
-            n[f"{o.Label.split('-')[0]} {'BHCS ISO 7380-1' if 'Screw' in o.Label else 'hex nut ISO 4032'}"] += 1
-        elif o.Label.startswith("Pad"):
-            n["rubber pad 7.7 dia x 1.7 (adhesive)"] += 1
-        elif o.Label.startswith("CYD"):
-            n["CYD board ESP32-2432S028 (2.8 in, LCDwiki ES3C28P)"] += 1
-        else:
-            n[o.Label.replace(" (printed)", "").lower() + ": print kbmount-" + o.Label.split()[0].lower() + ".stl"] += 1
-    return [f"{k} x {v}" for k, v in sorted(n.items())]
+    n = Counter(o.BOM for o in _leaves(top) if getattr(o, "BOM", ""))
+    return [f"{v} x {k}" for k, v in sorted(n.items())]
 
 
 # ================= the leg ====================================================================
@@ -790,7 +853,7 @@ try:
     top = group("CYD keyboard mount", [])
     group("Leg assembly: printed leg + 4 rubber pads (7.7 x 1.7, in the foot's recesses)",
           [made["Leg (printed)"]] + [made[f"Pad {i + 1}"] for i in range(len(pads))], top)
-    plate_g = group("Plate assembly: printed plate + CYD (ESP32-2432S028) on 4 x M3x12 BHCS + 4 x M3 nut",
+    plate_g = group("Plate assembly: printed plate + CYD (LCDwiki ES3C28P) on 4 x M3x12 BHCS + 4 x M3 nut",
                     [made["Plate (printed)"]] + ([made["CYD (LCDwiki ES3C28P STEP)"]] if "CYD (LCDwiki ES3C28P STEP)" in made else []), top)
     for i in range(len(CP.holes)):
         group(f"Board fastening {i + 1}: M3x12 BHCS through the board, M3 nut in the plate",
@@ -801,9 +864,11 @@ try:
               [made[f"Joint screw M3x{JOINT_L:g} BHCS {i + 1}"], made[f"Joint nut M3 {i + 1}"]], joint_g)
     group("Stand-ins, not parts: desk, keyboard's back edge, the 2 USB cables",
           [made["Desk"], made["Keyboard back edge (stand-in)"]] + [made[f"Cable {i + 1}"] for i in range(len(cables))])
+    stand_g = adoc.Objects[-1]
+    annotate_build(adoc, top, stand_g, made)
     adoc.recompute()
     check_explode(adoc, top)
-    bom = parts_list(adoc, top)
+    bom = parts_list(top)
     for line in bom:
         say("parts list: " + line)
     with open(os.path.join(OUT, "kbmount-parts.txt"), "w") as f:
