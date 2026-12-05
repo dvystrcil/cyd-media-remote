@@ -79,3 +79,11 @@ xvfb-run -a $FREECAD $PWD/cad/stand_fc.py        # $FREECAD: your FreeCAD 1.x Ap
   on every play/pause, and the headset mute flipped or refused to clear.
 - Boosting (+dB) can clip loud material; there's no automatic pre-gain.
 - Pins come from Freenove's `Freenove_ESP32_S3_Display` repo (`TFT_eSPI_Setups/FNK0104AB_2.8_240x320_ILI9341.h`, `Sketch_11.1_Touch`).
+
+## Licence
+
+- **Firmware and host tools:** MIT ([LICENSE](LICENSE)).
+- **The models (`cad/`):** CC BY-NC 4.0, as on Printables ([cad/LICENSE](cad/LICENSE)). This covers the scripts that build them and every STL, STEP and FCStd they write. The FreeCAD files carry it in their own `License` field, which fc-viewer and fc-gallery show.
+- **LCDwiki's ES3C28P board model** isn't in the repo. The assemblies include it under LCDwiki's own terms, which are labelled in the file.
+- **Older releases:** versions published before 2026-12-05 were MIT and stay MIT.
+- **Per-file declarations:** [REUSE.toml](REUSE.toml) (https://reuse.software).
