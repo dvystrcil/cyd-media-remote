@@ -12,7 +12,15 @@
 # Writes kbmount-leg.stl, kbmount-plate.stl (each in its print orientation), kbmount-{leg,plate}.step/.FCStd (the
 # finished solid, for editing by hand: as printed, plus "-inplace" in the model frame), kbmount-assembly.FCStd and
 # kbmount-report.txt to ~/Documents/cyd-media-remote (STAND_OUT); exits non-zero if a check fails. Needs the vt350 helpers
-# (VT350_REPO, default ~/Code/vt350); the assembly uses LCDwiki's board STEP at $STAND_OUT/vendor/ES3C28P_3D.step.
+# (VT350_REPO, default ~/Code/vt350; the leg's history needs platform/freecad/paramdoc.py, vt350#402: until it merges, point
+# VT350_REPO at a checkout of its branch feat/paramdoc); the assembly uses LCDwiki's board STEP at
+# $STAND_OUT/vendor/ES3C28P_3D.step.
+#
+# The leg is built as an editable history (kbmount-leg.FCStd: the Params sheet, 10 sketches, pads and pockets) and the
+# print points, teardrops and chamfers are baked onto its result. Edit that file by hand (a cell, a sketch), then
+#   KBMOUNT_LEG_FROM=~/Documents/cyd-media-remote/kbmount-leg.FCStd <one of the run lines above>
+# checks, bakes and slices the edited leg; the script's numbers follow the file's sheet. The plate is still built from
+# cyd_plate.py as a plain solid.
 #
 # Design agreed with the owner 2026-12-04 (after round 2 of the fit gauge, kbclip_gauge_fc.py, was still loose):
 #   - the foot stands on the desk and carries the mount; the jaw only locates it on the edge (no friction grip, no
@@ -43,7 +51,7 @@ import Mesh
 HERE = os.path.dirname(os.path.abspath(__file__))
 VT350 = os.environ.get("VT350_REPO", os.path.expanduser("~/Code/vt350"))
 sys.path.insert(0, HERE)
-sys.path.insert(0, os.path.join(VT350, "platform/freecad"))
+sys.path.insert(0, os.path.join(VT350, "platform/freecad"))   # printchamfer, teardrop, floating, meshcheck, paramdoc
 sys.path.insert(0, os.path.join(VT350, "cad/passes"))
 os.environ["LITE86_AS_LIB"] = "1"
 
@@ -117,6 +125,14 @@ def check(ok, msg):
         failures.append(msg)
 
 
+def _feature(doc, name, shape, label):
+    """A Part::Feature holding shape (replaced if it exists)."""
+    o = doc.getObject(name) or doc.addObject("Part::Feature", name)
+    o.Shape = shape
+    o.Label = label
+    return o
+
+
 def rigid(sh, pl):
     s = sh.copy()
     s.transformShape(pl.toMatrix(), True, False)
@@ -146,45 +162,6 @@ def lean_v(v):
 
 
 # ================= the leg ====================================================================
-def rounded_face(corners, x):
-    """A face in the plane X = x from a closed (y, z) outline, each corner rounded by its own radius (None: sharp). The
-    arcs are drawn into the outline, not filleted on the solid afterwards (makeFillet refused this profile, 2026-12-04)."""
-    P = [V(x, y, z) for (y, z), r in corners]
-    n = len(P)
-    ends = []                                       # per corner: (point on the edge in, point on the edge out, arc mid)
-    for i, ((_, _), r) in enumerate(corners):
-        a, b, c = P[i - 1], P[i], P[(i + 1) % n]
-        if not r:
-            ends.append((b, b, None))
-            continue
-        u = (a - b); u.normalize()
-        w = (c - b); w.normalize()
-        th = math.acos(max(-1.0, min(1.0, u.dot(w))))     # the corner's inside angle
-        d = r / math.tan(th / 2)                           # tangent points, this far along each edge
-        assert d < (a - b).Length / 2 + 1e-6 and d < (c - b).Length / 2 + 1e-6, ("radius too big", corners[i])
-        bis = u + w; bis.normalize()
-        centre = b + bis * (r / math.sin(th / 2))
-        mid = centre - bis * r
-        ends.append((b + u * d, b + w * d, mid))
-    edges = []
-    for i in range(n):
-        p_in, p_out, mid = ends[i]
-        if mid is not None:
-            edges.append(Part.Arc(p_in, mid, p_out).toShape())
-        q_in = ends[(i + 1) % n][0]
-        if (q_in - p_out).Length > 1e-9:
-            edges.append(Part.LineSegment(p_out, q_in).toShape())
-    return Part.Face(Part.Wire(edges))
-
-
-def xbox(y0, y1, z0, z1):
-    return Part.makeBox(LEG_W, y1 - y0, z1 - z0, V(-LEG_W / 2, y0, z0))
-
-
-def xcyl(r, y, z):
-    return Part.makeCylinder(r, LEG_W + 2, V(-LEG_W / 2 - 1, y, z), V(1, 0, 0))
-
-
 def zcyl(r, x, y, z0, z1):
     return Part.makeCylinder(r, z1 - z0, V(x, y, z0), UP)
 
@@ -197,34 +174,131 @@ PADS = [(sx * (LEG_W / 2 - PAD_INSET - PAD_RECESS_D / 2), y) for sx in (-1, 1)
 JOINTS = [(-JOINT_X, JOINT_Y), (JOINT_X, JOINT_Y)]
 
 
-def leg_raw():
-    corners = [  # the profile (Y, Z), and each corner's radius (None: left sharp, the channel column covers it)
-        ((FOOT_FRONT, FOOT_Z), 1.0), ((FOOT_BACK, FOOT_Z), 1.5), ((FOOT_BACK, FOOT_TOP), 1.5),
-        ((LEG_T, FOOT_TOP), 3.0), ((LEG_T, HEAD_Z), 2.0), ((HEAD_BACK, HEAD_Z), 1.5), ((HEAD_BACK, SHELF_Z), 1.0),
-        ((-JAW_REACH, SHELF_Z), JAW_T / 2 - 0.05), ((-JAW_REACH, JAW_Z), JAW_T / 2 - 0.05), ((0, JAW_Z), 0.8),
-        ((0, FOOT_TOP), None), ((FOOT_FRONT, FOOT_TOP), 1.0)]
-    c = rounded_face(corners, -LEG_W / 2).extrude(V(LEG_W, 0, 0))
-    # cable channels: rings on the leg's inside face, under the keyboard, mouths toward the keyboard
-    for z in (CH_Z1, CH_Z2):
-        c = c.fuse(Part.makeCylinder(CH_R, LEG_W, V(-LEG_W / 2, CH_Y, z), V(1, 0, 0)))   # the ring: the leg's width
-    c = c.fuse(xbox(CH_Y, 0, FOOT_TOP - 0.1, CH_Z2))            # the column behind the ring centres, into the leg
-    c = c.fuse(xbox(FOOT_FRONT, 0, FOOT_TOP - 0.1, CH_Z1))      # under the lower ring: no crevice over the foot
-    for z in (CH_Z1, CH_Z2):
-        c = c.cut(xcyl(CH_BORE / 2, CH_Y, z))
-        c = c.cut(Part.makeBox(LEG_W + 2, CH_R + 1, CH_MOUTH, V(-LEG_W / 2 - 1, CH_Y - CH_R - 1, z - CH_MOUTH / 2)))
-    # pad recesses, the joint screws' bores, and the hex-key holes under them
-    # The pad recesses, key holes and joint bores lie flat in print (+X up): the profile's shallow teardrop (apex 0.2) left their
-    # ceilings flatter than 45 deg and Orca supported them (slice 2026-12-04). A steep point instead: flanks ROOF_DEG
-    # from horizontal in print, tangent to the circle. The joint bores too: with the shallow point Orca supported
-    # their 8 mm length as well (second slice).
+def derive():
+    """Recompute everything derived from the leg's parameters (after reading an edited file's sheet)."""
+    g = globals()
+    g["KB_UNDER"] = KB_TOP - KB_T
+    g["FOOT_Z"] = PAD_H - PAD_RECESS
+    g["SHELF_Z"] = KB_TOP + JAW_CLEAR + JAW_T
+    g["CH_R"] = CH_BORE / 2 + CH_WALL
+    g["CH_Y"] = -(CH_BORE / 2 + 0.6)
+    g["CH_Z1"] = FOOT_Z + FOOT_T + 1.2 + CH_BORE / 2
+    g["CH_Z2"] = CH_Z1 + CH_BORE + CH_WALL
+    g["FOOT_FRONT"] = CH_Y - CH_R
+    g["FLANGE_BACK"] = HEAD_BACK
+    g["LEG_PRINT"] = App.Placement(V(0, 0, LEG_W / 2), App.Rotation(V(1, 0, 0), V(0, 0, 1)))
+    g["PLATE_PLACE"] = App.Placement(V(-PLATE_W / 2, 0, SHELF_Z), App.Rotation())
+    g["FOOT_TOP"] = FOOT_Z + FOOT_T
+    g["HEAD_Z"] = SHELF_Z - HEAD_H
+    g["JAW_Z"] = SHELF_Z - JAW_T
+    g["PADS"] = [(sx * (LEG_W / 2 - PAD_INSET - PAD_RECESS_D / 2), y) for sx in (-1, 1)
+                 for y in (FOOT_FRONT + PAD_INSET + PAD_RECESS_D / 2, FOOT_BACK - PAD_INSET - PAD_RECESS_D / 2)]
+    g["JOINTS"] = [(-JOINT_X, JOINT_Y), (JOINT_X, JOINT_Y)]
+
+
+# The leg as an editable history (paramdoc.py): the sheet "Params" holds the numbers below, each outline and hole is a
+# fully constrained sketch whose dimensions are expressions on it, and PartDesign pads and pockets build the body. Open
+# kbmount-leg.FCStd and change a cell or a sketch, and the body rebuilds; KBMOUNT_LEG_FROM=<that file> makes this script
+# check, bake and slice the edited body instead of building a new one. Print preparation (the points on the flat holes,
+# the teardrops, the print chamfers) is not in the history: it is baked onto the body's result below.
+LEG_PARAMS = {
+    "KB_TOP": (KB_TOP, "desk to the keyboard's top at its back edge (owner)"),
+    "PAD_H": (PAD_H, "rubber pad height (owner)"),
+    "PAD_RECESS_D": (PAD_RECESS_D, "pad recess diameter (owner: just over the 7.7 pad)"),
+    "PAD_RECESS": (PAD_RECESS, "pad recess depth"),
+    "PAD_INSET": (PAD_INSET, "pad recess edge in from the foot's edge"),
+    "FOOT_T": (FOOT_T, "foot thickness"),
+    "FOOT_BACK": (FOOT_BACK, "foot's back end, behind the keyboard's back edge"),
+    "LEG_W": (LEG_W, "width across the keyboard"),
+    "LEG_T": (LEG_T, "leg wall behind the keyboard's back edge"),
+    "JAW_CLEAR": (JAW_CLEAR, "jaw underside above the keyboard's top"),
+    "JAW_T": (JAW_T, "jaw thickness"),
+    "JAW_REACH": (JAW_REACH, "jaw reach over the keyboard (Calculator key at ~15)"),
+    "HEAD_H": (HEAD_H, "shelf block height (the joint screws pass up through it)"),
+    "HEAD_BACK": (HEAD_BACK, "shelf block's back face"),
+    "CH_BORE": (CH_BORE, "cable channel bore (cables 3.34-3.5)"),
+    "CH_MOUTH": (CH_MOUTH, "cable channel mouth (the cable snaps past it)"),
+    "CH_WALL": (CH_WALL, "cable channel wall"),
+    "JOINT_X": (JOINT_X, "joint screws at +-this across"),
+    "JOINT_Y": (JOINT_Y, "joint screws this far behind the keyboard's back edge"),
+    "SCREW_D": (CP.SCREW_D, "M3 clearance"),
+    "ACCESS_D": (ACCESS_D, "hex-key holes in the foot under the joint screws"),
+}
+
+
+def leg_body(doc):
+    """The leg's sheet, sketches and features in doc (model frame); -> the Body."""
+    import paramdoc as pd
+    P = pd.params(doc, LEG_PARAMS)
+    foot_z = P.PAD_H - P.PAD_RECESS
+    foot_top = foot_z + P.FOOT_T
+    shelf = P.KB_TOP + P.JAW_CLEAR + P.JAW_T
+    head_z = shelf - P.HEAD_H
+    jaw_z = shelf - P.JAW_T
+    ch_r = P.CH_BORE / 2 + P.CH_WALL
+    ch_y = -(P.CH_BORE / 2 + 0.6)
+    ch_z1 = foot_top + 1.2 + P.CH_BORE / 2
+    ch_z2 = ch_z1 + P.CH_BORE + P.CH_WALL
+    foot_front = ch_y - ch_r
+    yz = pd.frame(V(0, 0, 0), V(0, 1, 0), V(0, 0, 1))     # sketch x = Y (back), y = Z (up); padded both ways in X
+    body = doc.addObject("PartDesign::Body", "Leg")
+    # the foot's back end: 1.45 rounds, not 1.5, leave it a 0.1 straight (paramdoc refuses an edge that is all rounds)
+    profile = pd.outline(body, "Profile", yz, [
+        ((foot_front, foot_z), 1.0), ((P.FOOT_BACK, foot_z), 1.45), ((P.FOOT_BACK, foot_top), 1.45),
+        ((P.LEG_T, foot_top), 3.0), ((P.LEG_T, head_z), 2.0), ((P.HEAD_BACK, head_z), 1.5), ((P.HEAD_BACK, shelf), 1.0),
+        ((-P.JAW_REACH, shelf), JAW_T / 2 - 0.05), ((-P.JAW_REACH, jaw_z), JAW_T / 2 - 0.05), ((0.0, jaw_z), 0.8),
+        ((0.0, foot_top), None), ((foot_front, foot_top), 1.0)])
+    pd.pad(body, profile, P.LEG_W, symmetric=True, name="Leg_profile")
+    # cable channels: two rings on the leg's inside face, under the keyboard, and the column joining them to the leg
+    for k, z in ((1, ch_z1), (2, ch_z2)):
+        pd.pad(body, pd.circles(body, f"Ring{k}", yz, [(ch_y, z)], ch_r), P.LEG_W, symmetric=True, name=f"Ring{k}")
+    column = pd.outline(body, "Column", yz, [
+        ((foot_front, foot_top - 0.1), None), ((0.0, foot_top - 0.1), None), ((0.0, ch_z2), None), ((ch_y, ch_z2), None),
+        ((ch_y, ch_z1), None), ((foot_front, ch_z1), None)])
+    pd.pad(body, column, P.LEG_W, symmetric=True, name="Channel_column")
+    pd.pocket(body, pd.circles(body, "Bores", yz, [(ch_y, ch_z1), (ch_y, ch_z2)], P.CH_BORE / 2), name="Channel_bores")
+    for k, z in ((1, ch_z1), (2, ch_z2)):
+        mouth = pd.outline(body, f"Mouth{k}", yz, [
+            ((ch_y - ch_r - 1, z - P.CH_MOUTH / 2), None), ((ch_y, z - P.CH_MOUTH / 2), None),
+            ((ch_y, z + P.CH_MOUTH / 2), None), ((ch_y - ch_r - 1, z + P.CH_MOUTH / 2), None)])
+        pd.pocket(body, mouth, name=f"Channel_mouth{k}")
+    # from the desk plane up: pad recesses, the hex-key holes, the joint screws' bores
+    xy = pd.frame(V(0, 0, 0), V(1, 0, 0), V(0, 1, 0))
+    px = P.LEG_W / 2 - P.PAD_INSET - P.PAD_RECESS_D / 2
+    py = [foot_front + P.PAD_INSET + P.PAD_RECESS_D / 2, P.FOOT_BACK - P.PAD_INSET - P.PAD_RECESS_D / 2]
+    pads = pd.circles(body, "Pad_recesses", xy, [(sx * px, y) for sx in (-1, 1) for y in py], P.PAD_RECESS_D / 2)
+    pd.pocket(body, pads, depth=P.PAD_H, reversed=True, name="Pad_recesses")
+    joints = [(-P.JOINT_X, P.JOINT_Y), (P.JOINT_X, P.JOINT_Y)]
+    pd.pocket(body, pd.circles(body, "Key_holes", xy, joints, P.ACCESS_D / 2), depth=foot_top + 1, reversed=True,
+              name="Key_holes")
+    pd.pocket(body, pd.circles(body, "Joint_bores", xy, joints, P.SCREW_D / 2), depth=shelf + 1, reversed=True,
+              name="Joint_bores")
+    doc.recompute()
+    return body
+
+
+def check_history(body):
+    """The leg's history as built or as edited: every sketch solved and fully constrained, every feature valid."""
+    sk = [o for o in body.Group if o.isDerivedFrom("Sketcher::SketchObject")]
+    bad = [o.Label for o in sk if not o.FullyConstrained or list(o.ConflictingConstraints) or list(o.RedundantConstraints)]
+    check(not bad, f"leg history: every sketch fully constrained, no conflicts ({bad or len(sk)})")
+    broken = [o.Label for o in body.Group if "Invalid" in o.State or "Error" in o.State]
+    check(not broken, f"leg history: every feature recomputes ({broken or len(body.Group)} objects)")
+
+
+def leg_print_points(shape):
+    """Bake the print's points onto the leg (model frame): the pad recesses, key holes and joint bores lie flat in print
+    (+X up), and the profile's shallow teardrop (apex 0.2) left their ceilings flatter than 45 deg, which Orca supported
+    (slice 2026-12-04). A steep point instead: flanks ROOF_DEG from horizontal in print, tangent to the circle."""
     def pointed(r, x, y, z0, z1):
         apex = r / math.sin(math.radians(90 - CP.ROOF_DEG)) - r
-        return zcyl(r, x, y, z0, z1).fuse(td.point(V(x, y, z0), UP, V(1, 0, 0), r, z1 - z0, apex))
+        return td.point(V(x, y, z0), UP, V(1, 0, 0), r, z1 - z0, apex)
+    c = shape
     for x, y in PADS:
-        c = c.cut(pointed(PAD_RECESS_D / 2, x, y, FOOT_Z - 1, FOOT_Z + PAD_RECESS))
+        c = c.cut(pointed(PAD_RECESS_D / 2, x, y, -0.01, FOOT_Z + PAD_RECESS))
     for x, y in JOINTS:
-        c = c.cut(pointed(CP.SCREW_D / 2, x, y, HEAD_Z - 1, SHELF_Z + 1))
-        c = c.cut(pointed(ACCESS_D / 2, x, y, FOOT_Z - 1, FOOT_TOP + 1))
+        c = c.cut(pointed(CP.SCREW_D / 2, x, y, -0.01, SHELF_Z + 1))
+        c = c.cut(pointed(ACCESS_D / 2, x, y, -0.01, FOOT_TOP + 1))
     return c.removeSplitter()
 
 
@@ -270,8 +344,30 @@ try:
     chp = pc.profile(os.path.join(VT350, "cad/data/print-profile.json"))
 
     # ---------------- leg ----------------
-    leg_m = leg_raw()
+    LEG_FROM = os.environ.get("KBMOUNT_LEG_FROM")
+    if LEG_FROM:
+        ldoc = App.openDocument(LEG_FROM)
+        ldoc.recompute()
+        body = ldoc.getObject("Leg")
+        sheet = ldoc.getObject("Params")
+        changed = []
+        for k in LEG_PARAMS:
+            v = float(sheet.get(k))
+            if k == "SCREW_D":
+                continue                       # the plate's bores use cyd_plate's; a different leg bore is the leg's own
+            if abs(v - globals()[k]) > 1e-9:
+                changed.append(f"{k} {globals()[k]:g} -> {v:g}")
+                globals()[k] = v
+        derive()
+        say(f"leg: the history in {LEG_FROM} (edited by hand), recomputed; sheet changes: {changed or 'none'}")
+    else:
+        ldoc = App.newDocument("kbmount_leg")
+        body = leg_body(ldoc)
+    check_history(body)
+    leg_hist = body.Shape.copy()
+    leg_m = leg_print_points(leg_hist)
     check(leg_m.isValid() and len(leg_m.Solids) == 1, f"leg: one valid solid ({leg_m.Volume:.0f} mm3)")
+
     leg_p = rigid(leg_m, LEG_PRINT)
     bb = leg_p.optimalBoundingBox()
     check(abs(bb.ZMin) < 1e-3 and abs(bb.ZMax - LEG_W) < 1e-3, f"leg: print frame, on its side (z {bb.ZMin:.3f}..{bb.ZMax:.3f})")
@@ -419,9 +515,19 @@ try:
         check(bb.ZMin > -1e-3, f"{name}: nothing below the bed (zmin {bb.ZMin:.3f})")
         stl = os.path.join(OUT, name + ".stl")
         MeshPart.meshFromShape(Shape=shp, LinearDeflection=0.05, AngularDeflection=0.2).write(stl)
-        # the finished solid as STEP and FCStd, as printed and in place (no history: the script stays the source)
+        # the finished solid as STEP and FCStd, as printed and in place. The leg's FCStd is its history (Params, the
+        # sketches, the features) with the baked print-ready solids beside it; the plate's is still a plain solid
         inplace = leg if name == "kbmount-leg" else plate_m
         for suffix, solid in (("", shp), ("-inplace", inplace)):
+            if name == "kbmount-leg":
+                step = os.path.join(OUT, name + suffix + ".step")
+                Part.export([_feature(ldoc, "Baked_" + ("as_printed" if not suffix else "in_place"), solid,
+                                      "Leg, print-ready " + ("(as printed: on its side, X = -LEG_W/2 face on the bed)" if not suffix
+                                                             else "(in place, with its print points; baked by kbmount_fc.py)"))], step)
+                back = Part.read(step)
+                check(back.isValid() and abs(back.Volume - solid.Volume) < 0.01 * solid.Volume,
+                      f"{name}{suffix}.step reads back valid, volume {back.Volume:.0f} ({solid.Volume:.0f})")
+                continue
             pdoc = App.newDocument(name.replace("-", "_") + suffix.replace("-", "_"))
             po = pdoc.addObject("Part::Feature", name.replace("-", "_"))
             po.Label = name + (" (in place: X across the keyboard, Y back, Z up, desk at 0)" if suffix else " (as printed)")
@@ -433,6 +539,14 @@ try:
             check(back.isValid() and abs(back.Volume - solid.Volume) < 0.01 * solid.Volume,
                   f"{name}{suffix}.step reads back valid, volume {back.Volume:.0f} ({solid.Volume:.0f})")
             App.closeDocument(pdoc.Name)
+        if name == "kbmount-leg":
+            ldoc.getObject("Baked_as_printed").Visibility = False
+            ldoc.recompute()
+            if LEG_FROM:
+                say(f"leg: {LEG_FROM} left as it is (its baked solids not refreshed)")
+            else:
+                ldoc.saveAs(os.path.join(OUT, "kbmount-leg.FCStd"))
+                say("leg: kbmount-leg.FCStd holds the history (Params sheet, sketches, features) + the baked solids")
         m = Mesh.Mesh(stl)
         check(m.isSolid() and not m.hasNonManifolds() and not m.hasSelfIntersections(),
               f"{name}: STL closed, manifold, not self-intersecting ({meshcheck.report_text(meshcheck.mesh_report(m))})")
