@@ -9,7 +9,8 @@
 # Run (FreeCAD 1.x; APP = the FreeCAD AppImage):
 #   ~/.claude/scripts/heavy-run.sh xvfb-run -a $APP $PWD/cad/kbmount_fc.py     (GUI, no window: the assembly's colours)
 #   ~/.claude/scripts/heavy-run.sh $APP freecadcmd $PWD/cad/kbmount_fc.py      (headless: everything but colours)
-# Writes kbmount-leg.stl, kbmount-plate.stl (each in its print orientation), kbmount-assembly.FCStd and
+# Writes kbmount-leg.stl, kbmount-plate.stl (each in its print orientation), kbmount-{leg,plate}.step/.FCStd (the
+# finished solid, for editing by hand: as printed, plus "-inplace" in the model frame), kbmount-assembly.FCStd and
 # kbmount-report.txt to ~/Documents/cyd-media-remote (STAND_OUT); exits non-zero if a check fails. Needs the vt350 helpers
 # (VT350_REPO, default ~/Code/vt350); the assembly uses LCDwiki's board STEP at $STAND_OUT/vendor/ES3C28P_3D.step.
 #
@@ -418,6 +419,20 @@ try:
         check(bb.ZMin > -1e-3, f"{name}: nothing below the bed (zmin {bb.ZMin:.3f})")
         stl = os.path.join(OUT, name + ".stl")
         MeshPart.meshFromShape(Shape=shp, LinearDeflection=0.05, AngularDeflection=0.2).write(stl)
+        # the finished solid as STEP and FCStd, as printed and in place (no history: the script stays the source)
+        inplace = leg if name == "kbmount-leg" else plate_m
+        for suffix, solid in (("", shp), ("-inplace", inplace)):
+            pdoc = App.newDocument(name.replace("-", "_") + suffix.replace("-", "_"))
+            po = pdoc.addObject("Part::Feature", name.replace("-", "_"))
+            po.Label = name + (" (in place: X across the keyboard, Y back, Z up, desk at 0)" if suffix else " (as printed)")
+            po.Shape = solid
+            pdoc.recompute()
+            pdoc.saveAs(os.path.join(OUT, name + suffix + ".FCStd"))
+            Part.export([po], os.path.join(OUT, name + suffix + ".step"))
+            back = Part.read(os.path.join(OUT, name + suffix + ".step"))
+            check(back.isValid() and abs(back.Volume - solid.Volume) < 0.01 * solid.Volume,
+                  f"{name}{suffix}.step reads back valid, volume {back.Volume:.0f} ({solid.Volume:.0f})")
+            App.closeDocument(pdoc.Name)
         m = Mesh.Mesh(stl)
         check(m.isSolid() and not m.hasNonManifolds() and not m.hasSelfIntersections(),
               f"{name}: STL closed, manifold, not self-intersecting ({meshcheck.report_text(meshcheck.mesh_report(m))})")
