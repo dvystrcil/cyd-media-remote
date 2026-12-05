@@ -2,7 +2,7 @@
 # end of the keyboard (behind PrtScn / ScrLk / Pause, the board centred on ScrLk, USB-C on the left), screen leaning back
 # 15 deg like the desk stand. Two printed parts, bolted together:
 #   leg   - a foot on the desk (4 rubber pads), a leg up behind the keyboard's back edge, a top jaw that hooks over the
-#           edge, a shelf on top for the plate, and two snap-in cable channels on the leg's inside face.
+#           edge, a shelf on top for the plate, and two snap-in cable channels on top of the foot, behind the plate.
 #   plate - the stand's plate on a 4 mm flange, bolted to the shelf with 2 x M3 x 12 (heads under the shelf, nuts in
 #           pockets in the flange's top).
 #
@@ -28,7 +28,8 @@
 #   - the foot reaches back (the plate leans back, its weight is behind the leg);
 #   - the plate bolts to the leg (2 parts: the leg can be reprinted alone);
 #   - the cables (keyboard USB and the remote's USB-C, 3.34-3.5 mm, owner) run left-right along the keyboard's back
-#     edge, in two channels stacked on the leg's inside face, under the keyboard;
+#     edge, in two channels on top of the foot near its back, mouths up (2026-12-05, after the test print: the leg's
+#     inside face, under the keyboard, could not take them);
 #   - 4 rubber pads under the foot, 7.7 mm dia x 1.7 mm (owner), in 8.5 mm recesses (owner's figure).
 # Keyboard (Microsoft Natural Ergonomic 4000 v1), owner's measurements 2026-12-04: top of the back edge 32.42 mm above the
 # desk, 15.63 thick there (so the underside is 16.79 up, with a gap under it); the Calculator button starts ~15 mm in
@@ -84,14 +85,17 @@ SHELF_Z = KB_TOP + JAW_CLEAR + JAW_T   # 34.92: the shelf's top, where the plate
 HEAD_H = 8.0            # the shelf block behind the edge: the joint screws pass up through it
 HEAD_BACK = 16.0        # the shelf block's back face
 CABLE_D = 3.5           # 3.34-3.5 (owner, callipers)
-CH_BORE = 3.7           # channel bore, clear of the cable
-CH_MOUTH = 2.9          # mouth: the cable (3.34 min) snaps past it
+# Cable channels (owner 2026-12-05, after the test print: the cables could not route along the leg's inside face):
+# on top of the foot near its back end, side by side front to back, running left-right, mouths up, the back one's ring
+# flush with the foot's back. Bore and mouth +0.1 on round 1 (3.7 / 2.9 pinched: "I am forcing the cables into them").
+CH_BORE = 3.8           # channel bore, clear of the cable
+CH_MOUTH = 3.0          # mouth: the cable (3.34 min) still snaps past it
 CH_WALL = 1.4
 CH_R = CH_BORE / 2 + CH_WALL
-CH_Y = -(CH_BORE / 2 + 0.6)                         # channel centres: bores 0.6 in front of the leg's inside face
-CH_Z1 = FOOT_Z + FOOT_T + 1.2 + CH_BORE / 2         # lower channel: 1.2 of wall over the foot
-CH_Z2 = CH_Z1 + CH_BORE + CH_WALL                   # upper channel: one wall between the bores
-FOOT_FRONT = CH_Y - CH_R                            # the foot runs forward under the channels
+CH_Z = FOOT_Z + FOOT_T + CH_BORE / 2                # bores sit on the foot's top
+CH_Y2 = FOOT_BACK - CH_R                            # back channel: its ring flush with the foot's back
+CH_Y1 = CH_Y2 - (CH_BORE + CH_WALL)                 # front channel: one wall between the bores
+FOOT_FRONT = -5.7       # the foot runs this far forward under the keyboard (the front pads sit there)
 # the joint
 FLANGE_T = 4.0
 FLANGE_FRONT = 7.0      # flange in front of the plate's foot: carries the standoff chins
@@ -181,10 +185,9 @@ def derive():
     g["FOOT_Z"] = PAD_H - PAD_RECESS
     g["SHELF_Z"] = KB_TOP + JAW_CLEAR + JAW_T
     g["CH_R"] = CH_BORE / 2 + CH_WALL
-    g["CH_Y"] = -(CH_BORE / 2 + 0.6)
-    g["CH_Z1"] = FOOT_Z + FOOT_T + 1.2 + CH_BORE / 2
-    g["CH_Z2"] = CH_Z1 + CH_BORE + CH_WALL
-    g["FOOT_FRONT"] = CH_Y - CH_R
+    g["CH_Z"] = FOOT_Z + FOOT_T + CH_BORE / 2
+    g["CH_Y2"] = FOOT_BACK - CH_R
+    g["CH_Y1"] = CH_Y2 - (CH_BORE + CH_WALL)
     g["FLANGE_BACK"] = HEAD_BACK
     g["LEG_PRINT"] = App.Placement(V(0, 0, LEG_W / 2), App.Rotation(V(1, 0, 0), V(0, 0, 1)))
     g["PLATE_PLACE"] = App.Placement(V(-PLATE_W / 2, 0, SHELF_Z), App.Rotation())
@@ -209,6 +212,7 @@ LEG_PARAMS = {
     "PAD_INSET": (PAD_INSET, "pad recess edge in from the foot's edge"),
     "FOOT_T": (FOOT_T, "foot thickness"),
     "FOOT_BACK": (FOOT_BACK, "foot's back end, behind the keyboard's back edge"),
+    "FOOT_FRONT": (FOOT_FRONT, "foot's front end, under the keyboard (negative: forward)"),
     "LEG_W": (LEG_W, "width across the keyboard"),
     "LEG_T": (LEG_T, "leg wall behind the keyboard's back edge"),
     "JAW_CLEAR": (JAW_CLEAR, "jaw underside above the keyboard's top"),
@@ -216,8 +220,8 @@ LEG_PARAMS = {
     "JAW_REACH": (JAW_REACH, "jaw reach over the keyboard (Calculator key at ~15)"),
     "HEAD_H": (HEAD_H, "shelf block height (the joint screws pass up through it)"),
     "HEAD_BACK": (HEAD_BACK, "shelf block's back face"),
-    "CH_BORE": (CH_BORE, "cable channel bore (cables 3.34-3.5)"),
-    "CH_MOUTH": (CH_MOUTH, "cable channel mouth (the cable snaps past it)"),
+    "CH_BORE": (CH_BORE, "cable channel bore (cables 3.34-3.5; 3.7 pinched)"),
+    "CH_MOUTH": (CH_MOUTH, "cable channel mouth, up (the cable snaps past it; 2.9 was too tight)"),
     "CH_WALL": (CH_WALL, "cable channel wall"),
     "JOINT_X": (JOINT_X, "joint screws at +-this across"),
     "JOINT_Y": (JOINT_Y, "joint screws this far behind the keyboard's back edge"),
@@ -236,10 +240,10 @@ def leg_body(doc):
     head_z = shelf - P.HEAD_H
     jaw_z = shelf - P.JAW_T
     ch_r = P.CH_BORE / 2 + P.CH_WALL
-    ch_y = -(P.CH_BORE / 2 + 0.6)
-    ch_z1 = foot_top + 1.2 + P.CH_BORE / 2
-    ch_z2 = ch_z1 + P.CH_BORE + P.CH_WALL
-    foot_front = ch_y - ch_r
+    ch_z = foot_top + P.CH_BORE / 2
+    ch_y2 = P.FOOT_BACK - ch_r
+    ch_y1 = ch_y2 - (P.CH_BORE + P.CH_WALL)
+    foot_front = P.FOOT_FRONT
     yz = pd.frame(V(0, 0, 0), V(0, 1, 0), V(0, 0, 1))     # sketch x = Y (back), y = Z (up); padded both ways in X
     body = doc.addObject("PartDesign::Body", "Leg")
     # the foot's back end: 1.45 rounds, not 1.5, leave it a 0.1 straight (paramdoc refuses an edge that is all rounds)
@@ -247,20 +251,17 @@ def leg_body(doc):
         ((foot_front, foot_z), 1.0), ((P.FOOT_BACK, foot_z), 1.45), ((P.FOOT_BACK, foot_top), 1.45),
         ((P.LEG_T, foot_top), 3.0), ((P.LEG_T, head_z), 2.0), ((P.HEAD_BACK, head_z), 1.5), ((P.HEAD_BACK, shelf), 1.0),
         ((-P.JAW_REACH, shelf), JAW_T / 2 - 0.05), ((-P.JAW_REACH, jaw_z), JAW_T / 2 - 0.05), ((0.0, jaw_z), 0.8),
-        ((0.0, foot_top), None), ((foot_front, foot_top), 1.0)])
+        ((0.0, foot_top), 2.0), ((foot_front, foot_top), 1.0)])
     pd.pad(body, profile, P.LEG_W, symmetric=True, name="Leg_profile")
-    # cable channels: two rings on the leg's inside face, under the keyboard, and the column joining them to the leg
-    for k, z in ((1, ch_z1), (2, ch_z2)):
-        pd.pad(body, pd.circles(body, f"Ring{k}", yz, [(ch_y, z)], ch_r), P.LEG_W, symmetric=True, name=f"Ring{k}")
-    column = pd.outline(body, "Column", yz, [
-        ((foot_front, foot_top - 0.1), None), ((0.0, foot_top - 0.1), None), ((0.0, ch_z2), None), ((ch_y, ch_z2), None),
-        ((ch_y, ch_z1), None), ((foot_front, ch_z1), None)])
-    pd.pad(body, column, P.LEG_W, symmetric=True, name="Channel_column")
-    pd.pocket(body, pd.circles(body, "Bores", yz, [(ch_y, ch_z1), (ch_y, ch_z2)], P.CH_BORE / 2), name="Channel_bores")
-    for k, z in ((1, ch_z1), (2, ch_z2)):
+    # cable channels on the foot's top near its back: two rings (each its own sketch: they overlap), their bores, and
+    # a mouth from each bore straight up
+    for k, y in ((1, ch_y1), (2, ch_y2)):
+        pd.pad(body, pd.circles(body, f"Ring{k}", yz, [(y, ch_z)], ch_r), P.LEG_W, symmetric=True, name=f"Ring{k}")
+    pd.pocket(body, pd.circles(body, "Bores", yz, [(ch_y1, ch_z), (ch_y2, ch_z)], P.CH_BORE / 2), name="Channel_bores")
+    for k, y in ((1, ch_y1), (2, ch_y2)):
         mouth = pd.outline(body, f"Mouth{k}", yz, [
-            ((ch_y - ch_r - 1, z - P.CH_MOUTH / 2), None), ((ch_y, z - P.CH_MOUTH / 2), None),
-            ((ch_y, z + P.CH_MOUTH / 2), None), ((ch_y - ch_r - 1, z + P.CH_MOUTH / 2), None)])
+            ((y - P.CH_MOUTH / 2, ch_z), None), ((y + P.CH_MOUTH / 2, ch_z), None),
+            ((y + P.CH_MOUTH / 2, ch_z + ch_r + 1), None), ((y - P.CH_MOUTH / 2, ch_z + ch_r + 1), None)])
         pd.pocket(body, mouth, name=f"Channel_mouth{k}")
     # from the desk plane up: pad recesses, the hex-key holes, the joint screws' bores
     xy = pd.frame(V(0, 0, 0), V(1, 0, 0), V(0, 1, 0))
@@ -395,18 +396,20 @@ try:
         check(zs and abs(zs[0] - (FOOT_Z + PAD_RECESS)) < 1e-3,
               f"leg: pad recess at ({x:.1f}, {y:.1f}) {PAD_RECESS} deep: pad {PAD_H} stands {PAD_H - PAD_RECESS:.1f} proud")
     # channels: bore and mouth, measured on the solid
-    for z in (CH_Z1, CH_Z2):
-        sec = leg.section(Part.makeLine(V(0, CH_Y, z - 5), V(0, CH_Y, z + 5)))
-        bore = sorted(v.Point.z for v in sec.Vertexes if abs(v.Point.z - z) < CH_BORE / 2 + 0.01)
-        ym = CH_Y - CH_BORE / 2 - CH_WALL / 2
-        sec = leg.section(Part.makeLine(V(0, ym, z - 5), V(0, ym, z + 5)))
-        mouth = sorted(v.Point.z for v in sec.Vertexes if abs(v.Point.z - z) < CH_BORE / 2)
+    for y in (CH_Y1, CH_Y2):
+        sec = leg.section(Part.makeLine(V(0, y - 5, CH_Z), V(0, y + 5, CH_Z)))
+        bore = sorted(v.Point.y for v in sec.Vertexes if abs(v.Point.y - y) < CH_BORE / 2 + 0.01)
+        zm = CH_Z + CH_BORE / 2 + CH_WALL / 2
+        sec = leg.section(Part.makeLine(V(0, y - 5, zm), V(0, y + 5, zm)))
+        mouth = sorted(v.Point.y for v in sec.Vertexes if abs(v.Point.y - y) < CH_BORE / 2)
         bw = bore[-1] - bore[0] if len(bore) >= 2 else None
         mw = mouth[-1] - mouth[0] if len(mouth) == 2 else None
-        check(bw and abs(bw - CH_BORE) < 0.01 and mw and abs(mw - CH_MOUTH) < 0.01 and mw < 3.34 - 0.4,
-              f"leg: channel at z {z:.2f}: bore {bw} (cable <= {CABLE_D}), mouth {mw} (cable >= 3.34)")
-    top_ring = CH_Z2 + CH_R
-    check(KB_UNDER - top_ring > 1.0, f"leg: upper channel's top {top_ring:.2f}, {KB_UNDER - top_ring:.2f} under the keyboard's underside")
+        check(bw and abs(bw - CH_BORE) < 0.01 and mw and abs(mw - CH_MOUTH) < 0.01 and mw < 3.34 - 0.2,
+              f"leg: channel at y {y:.2f}: bore {bw:.2f} (cable <= {CABLE_D}), mouth {mw:.2f} up (cable >= 3.34 snaps past)")
+        top = leg.section(Part.makeLine(V(0, y, CH_Z), V(0, y, CH_Z + 20)))
+        check(not [v for v in top.Vertexes if v.Point.z > CH_Z + CH_BORE / 2 + CH_WALL + 0.01],
+              f"leg: channel at y {y:.2f} open from above (nothing over its mouth)")
+    check(abs(CH_Y2 + CH_R - FOOT_BACK) < 1e-6, f"leg: back channel's ring flush with the foot's back ({CH_Y2 + CH_R:.2f})")
 
     # ---------------- plate part ----------------
     flange = Part.makeBox(PLATE_W, FLANGE_FRONT + FLANGE_BACK, FLANGE_T, V(0, -FLANGE_FRONT, 0))
@@ -486,7 +489,7 @@ try:
     kb = Part.makeBox(200, 120, KB_T, V(-100, -120 - LEG_CLEAR, KB_UNDER))   # the keyboard near its back edge, a block
     desk = Part.makeBox(200, 200, 5, V(-100, -100, -5))
     pads = [zcyl(PAD_D / 2, x, y, 0, PAD_H) for x, y in PADS]
-    cables = [Part.makeCylinder(3.4 / 2, 120, V(-60, CH_Y, z), V(1, 0, 0)) for z in (CH_Z1, CH_Z2)]
+    cables = [Part.makeCylinder(3.4 / 2, 120, V(-60, y, CH_Z), V(1, 0, 0)) for y in (CH_Y1, CH_Y2)]
     for name, other in (("keyboard", kb), ("desk", desk)):
         cm_ = leg.common(other)
         where = f", at {[round(v, 2) for v in (cm_.BoundBox.XMin, cm_.BoundBox.XMax, cm_.BoundBox.YMin, cm_.BoundBox.YMax, cm_.BoundBox.ZMin, cm_.BoundBox.ZMax)]}" if cm_.Volume > 1e-3 else ""
