@@ -4,6 +4,7 @@
 // with no extra software. Bass/treble go out over the USB serial port as text lines:
 //   device -> host:  "EQ bass=<dB> treble=<dB>"   (on every change, and in reply to "?")
 //   host -> device:  "?"                           (ask for the current values)
+//   host -> device:  "TIME <local seconds>"        (wall clock for the screensaver)
 // host/cyd-eq.py turns those lines into gains on a PipeWire EQ.
 
 #include <Arduino.h>
@@ -12,6 +13,7 @@
 #include "USBHIDConsumerControl.h"
 #include "display.h"
 #include "touch.h"
+#include "saver.h"
 #include "esp32-hal-tinyusb.h"
 
 // HID Consumer Page usages (HID Usage Tables, page 0x0C)
@@ -182,6 +184,88 @@ static void saveEqIfIdle() {
   }
 }
 
+// ---- screensaver: the time bouncing around the screen ---------------------------------
+// Starts after SAVER_AFTER_MS with no touch. The touch that wakes it sends no key.
+static constexpr uint32_t SAVER_AFTER_MS = 2 * 60 * 1000;
+static constexpr uint32_t SAVER_FRAME_MS = 40;  // 1 px per frame = 25 px/s
+static constexpr uint8_t BRIGHT_ON = 200, BRIGHT_SAVER = 50;
+static constexpr int SPR_MARGIN = 2;  // black border > step size, so each push erases the trail
+
+static LGFX_Sprite clockSpr(&lcd);
+static bool saverOn = false;
+static uint32_t lastActivity = 0, lastFrame = 0;
+static saver::Bouncer bouncer{0, 0, 1, 1};
+static char shownText[12] = "";
+static int colourIdx = 0;
+
+// Wall clock from the host ("TIME" command). -1 = not set yet, shows "--:--".
+static int64_t clockBase = -1;
+static uint32_t clockSyncMs = 0;
+
+static int64_t localSeconds() {
+  if (clockBase < 0) return -1;
+  return clockBase + (int64_t)((millis() - clockSyncMs) / 1000);
+}
+
+static uint16_t saverColour(int i) {
+  static const uint16_t cs[] = {C_FG, C_BASS, C_TREBLE, lcd.color565(120, 230, 140),
+                                lcd.color565(240, 120, 200), lcd.color565(250, 220, 90)};
+  return cs[i % (sizeof cs / sizeof cs[0])];
+}
+
+static void renderClockSprite(const char *text) {
+  lcd.setFont(&fonts::FreeSansBold24pt7b);
+  const int w = lcd.textWidth(text) + 2 * SPR_MARGIN;
+  const int h = lcd.fontHeight() + 2 * SPR_MARGIN;
+  if (clockSpr.width() != w || clockSpr.height() != h) {
+    // Size changed ("9:59" -> "10:00"): clear where the old one was.
+    if (clockSpr.width()) lcd.fillRect(bouncer.x, bouncer.y, clockSpr.width(), clockSpr.height(), TFT_BLACK);
+    clockSpr.deleteSprite();
+    clockSpr.createSprite(w, h);
+  }
+  clockSpr.fillSprite(TFT_BLACK);
+  clockSpr.setFont(&fonts::FreeSansBold24pt7b);
+  clockSpr.setTextDatum(textdatum_t::middle_center);
+  clockSpr.setTextColor(saverColour(colourIdx), TFT_BLACK);
+  clockSpr.drawString(text, w / 2, h / 2);
+}
+
+static void enterSaver() {
+  saverOn = true;
+  lcd.fillScreen(TFT_BLACK);
+  lcd.setBrightness(BRIGHT_SAVER);
+  clockSpr.deleteSprite();
+  shownText[0] = 0;
+  bouncer = {(int)random(0, 160), (int)random(0, 160), random(2) ? 1 : -1, random(2) ? 1 : -1};
+  Serial.println("SAVER on");
+}
+
+static void exitSaver() {
+  saverOn = false;
+  clockSpr.deleteSprite();
+  lcd.setBrightness(BRIGHT_ON);
+  drawAll();
+  lastActivity = millis();
+  Serial.println("SAVER off");
+}
+
+static void saverFrame() {
+  const uint32_t now = millis();
+  if (now - lastFrame < SAVER_FRAME_MS) return;
+  lastFrame = now;
+  char text[12];
+  saver::formatClock(localSeconds(), text, sizeof text);
+  if (strcmp(text, shownText) != 0) {
+    strcpy(shownText, text);
+    renderClockSprite(text);
+  }
+  if (bouncer.step(clockSpr.width(), clockSpr.height(), lcd.width(), lcd.height())) {
+    colourIdx++;  // new colour on every bounce
+    renderClockSprite(shownText);
+  }
+  clockSpr.pushSprite(bouncer.x, bouncer.y);
+}
+
 // ---- touch calibration (serial command "CAL") ------------------------------------
 // Shows one crosshair at a time at a known screen point, waits for a tap, and logs
 //   CAL target=<sx>,<sy> raw=<rx>,<ry> samples=<n>
@@ -221,6 +305,7 @@ static void runCalibration() {
   }
   Serial.println("CAL done");
   drawAll();
+  lastActivity = millis();
 }
 
 static void readSerial() {
@@ -235,7 +320,15 @@ static void readSerial() {
         ft6336::report(Serial);
       }
       // "BOOTLOADER": reboot into the ROM download mode, so flashing needs no buttons.
-      if (len && strcmp(line, "CAL") == 0) runCalibration();
+      if (len && strcmp(line, "CAL") == 0) {
+        if (saverOn) exitSaver();
+        runCalibration();
+      }
+      if (len > 5 && strncmp(line, "TIME ", 5) == 0) {
+        clockBase = strtoll(line + 5, nullptr, 10);
+        clockSyncMs = millis();
+      }
+      if (len && strcmp(line, "SAVER") == 0 && !saverOn) enterSaver();  // start it now (testing)
       if (len && strcmp(line, "BOOTLOADER") == 0) {
         Serial.println("OK rebooting to bootloader");
         Serial.flush();
@@ -332,8 +425,10 @@ void setup() {
   ft6336::begin();
   ft6336::report(Serial);
   lcd.setRotation(1);  // landscape, USB on the right
-  lcd.setBrightness(200);
+  lcd.setBrightness(BRIGHT_ON);
   drawAll();
+  randomSeed(esp_random());
+  lastActivity = millis();
 }
 
 void loop() {
@@ -363,13 +458,26 @@ void loop() {
     y = lastY;
   }
 
-  if (down && !wasDown) {
+  // The touch that wakes the screensaver is swallowed until it lifts, so it sends no key.
+  static bool swallow = false;
+  if (swallow) {
+    if (!down) swallow = false;
+  } else if (saverOn) {
+    if (down) {
+      exitSaver();
+      swallow = true;
+    }
+  } else if (down && !wasDown) {
     Serial.printf("TOUCH raw=%d,%d at=%d,%d\n", rx, ry, (int)x, (int)y);
     onTouchDown(x, y);
   }
   else if (down) onTouchHeld(x, y);
   else if (wasDown) onTouchUp();
   wasDown = down;
+
+  if (down) lastActivity = millis();
+  if (!saverOn && !down && millis() - lastActivity > SAVER_AFTER_MS) enterSaver();
+  if (saverOn) saverFrame();
 
   readSerial();
   saveEqIfIdle();

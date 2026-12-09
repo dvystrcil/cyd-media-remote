@@ -32,6 +32,10 @@ host/install.sh                        # systemd user services: cyd-eq-filter + 
 
 On the screen: tap **BASS** / **TREBLE** (the label) to reset that slider to 0. EQ values are saved on the board.
 
+**Screensaver:** after 2 minutes with no touch, the screen dims and the time bounces around the edges, changing
+colour at each bounce. Any touch wakes it; that touch sends no key. The board has no clock: `cyd-eq` sends it the
+local time on connect and every minute. Without `cyd-eq` the saver shows `--:--`.
+
 ## Serial commands (115200, newline-terminated)
 
 | Command | Effect |
@@ -39,8 +43,20 @@ On the screen: tap **BASS** / **TREBLE** (the label) to reset that slider to 0. 
 | `?` | Reply `EQ bass=<dB> treble=<dB>` and the touch chip ID (`TP chip=0x64 ...`) |
 | `CAL` | 5-point touch calibration: crosshairs on screen, logs `CAL target=… raw=…`; sends no keys |
 | `BOOTLOADER` | Reboot into ROM download mode (used by the pre-upload hook) |
+| `TIME <n>` | Set the clock: `n` = local wall-clock seconds since 1970-01-01 00:00 (sent by `cyd-eq`) |
+| `SAVER` | Start the screensaver now; logs `SAVER on` / `SAVER off` |
 
 The board also logs `TOUCH raw=… at=…` and `KEY 0x00E2` lines, one per tap/key.
+
+## Tests
+
+```sh
+g++ -std=c++17 -Wall -Isrc test/test_saver.cpp -o /tmp/test_saver && /tmp/test_saver   # screensaver logic
+python3 -m unittest discover -s host/tests                                              # host bridge
+```
+
+After changing `host/cyd-eq.py`, run `host/install.sh` and `systemctl --user restart cyd-eq`: the service runs the
+installed copy, and `install.sh` does not restart a running service.
 
 ## Flashing by hand
 
