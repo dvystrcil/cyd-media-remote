@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Bridge the CYD Media Remote's bass/treble sliders to the PipeWire "CYD EQ" filter.
 
-Two jobs, in one loop:
+Three jobs, in one loop:
 1. Serial: read "EQ bass=<dB> treble=<dB>" lines from the board and set the gains on the
    filter-chain node with pw-cli. On (re)connect it sends "?" so the board reports its values.
 2. Routing: WirePlumber only puts a smart filter in front of the output its
@@ -9,6 +9,9 @@ Two jobs, in one loop:
    Bluetooth output is itself a smart filter in front of an internal node, so a fixed target
    can't follow it. Every few seconds this resolves the real device behind the default output
    and writes it into the "filters" metadata for the EQ node.
+
+3. Clock: sends "TIME <local seconds>" on connect and every minute, for the board's
+   screensaver clock (the board has no clock of its own).
 
 No dependencies beyond Python and the PipeWire CLI tools (pw-cli, pw-dump, pw-metadata).
 """
@@ -28,6 +31,7 @@ EQ_SMART_NAME = "cyd-eq"  # filter.smart.name in cyd-eq.conf
 PRODUCT = "CYD Media Remote"
 LINE_RE = re.compile(r"^EQ bass=(-?\d+) treble=(-?\d+)$")
 ROUTE_EVERY = 3.0  # seconds
+TIME_EVERY = 60.0  # seconds; also re-syncs after a DST change
 
 PW = {tool: (f"/usr/bin/{tool}" if os.path.exists(f"/usr/bin/{tool}") else tool)
       for tool in ("pw-cli", "pw-dump", "pw-metadata")}
@@ -123,6 +127,16 @@ class Router:
         return eq[0]
 
 
+# ---- clock -------------------------------------------------------------------------
+
+def time_line(now=None):
+    """'TIME <n>' where n is local wall-clock seconds since 1970-01-01 00:00 local time.
+
+    The board only needs to show the time, so the host does the time-zone and DST work."""
+    now = time.time() if now is None else now
+    return f"TIME {int(now) + time.localtime(now).tm_gmtoff}\n".encode()
+
+
 # ---- serial -------------------------------------------------------------------------
 
 def find_port():
@@ -157,6 +171,7 @@ def main():
     gains = None          # last (bass, treble) from the board
     gains_on = None       # EQ node id the gains were last applied to
     next_route = 0.0
+    next_time = 0.0
 
     while True:
         now = time.monotonic()
@@ -173,6 +188,7 @@ def main():
                 try:
                     fd = open_port(path)
                     os.write(fd, b"?\n")
+                    next_time = 0.0
                     log(f"connected to {path}")
                 except OSError as e:
                     log(f"cannot open {path}: {e}")
@@ -182,6 +198,9 @@ def main():
                 continue
 
         try:
+            if now >= next_time:
+                next_time = now + TIME_EVERY
+                os.write(fd, time_line())
             ready, _, _ = select.select([fd], [], [], 0.5)
             if not ready:
                 continue
