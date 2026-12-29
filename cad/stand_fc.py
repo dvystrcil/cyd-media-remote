@@ -3,7 +3,9 @@
 # Run (FreeCAD 1.x; APP = your FreeCAD AppImage or binary):
 #   xvfb-run -a $APP $PWD/cad/stand_fc.py   (GUI, no window: the assembly's colours)
 #   $APP freecadcmd $PWD/cad/stand_fc.py    (headless: everything but colours)
-# Needs the vt350 helpers (https://github.com/dvystrcil/vt350; VT350_REPO, default ~/Code/vt350). The assembly also needs
+# Needs Print Preflight 0.8.0 or newer (https://github.com/dvystrcil/fc-print-preflight; PRINT_PREFLIGHT, default
+# ~/Code/fc-print-preflight), and the cast look and print profile of https://github.com/dvystrcil/vt350 (VT350_REPO, default
+# ~/Code/vt350). The assembly also needs
 # LCDwiki's board model, unzipped from https://www.lcdwiki.com/res/ES3C28P/ES3C28P_3D.zip to $STAND_OUT/vendor/ES3C28P_3D.step.
 # Writes stand.FCStd, stand.step, stand.stl to ~/Documents/cyd-media-remote (STAND_OUT) and prints a check report; exits non-zero if a check fails.
 #
@@ -28,7 +30,7 @@ import Part
 import Mesh
 
 VT350 = os.environ.get("VT350_REPO", os.path.expanduser("~/Code/vt350"))
-sys.path.insert(0, os.path.join(VT350, "platform/freecad"))
+sys.path.insert(0, os.environ.get("PRINT_PREFLIGHT", os.path.expanduser("~/Code/fc-print-preflight")))
 sys.path.insert(0, os.path.join(VT350, "cad/passes"))
 os.environ["LITE86_AS_LIB"] = "1"
 
@@ -116,8 +118,7 @@ nut_bodies = [lean(n) for n in CP.nut_bodies()]
 
 # ---- cast treatment on the outer body, before the holes (bores and pockets stay sharp) -----------
 import lite86_dock_cast as LC  # noqa: E402
-import printchamfer as pc  # noqa: E402
-import teardrop as td  # noqa: E402
+from print_preflight.chain import printchamfer as pc, teardrop as td  # noqa: E402
 
 log = []
 try:
@@ -200,8 +201,7 @@ import MeshPart  # noqa: E402
 MeshPart.meshFromShape(Shape=stand, LinearDeflection=0.05, AngularDeflection=0.2).write(stl)
 
 # ---- mesh and print checks on the STL as written ---------------------------------------------
-import meshcheck  # noqa: E402
-import floating  # noqa: E402
+from print_preflight.chain import floating, meshcheck  # noqa: E402
 m = Mesh.Mesh(stl)
 check(m.isSolid() and not m.hasNonManifolds() and not m.hasSelfIntersections(),
       f"STL closed, manifold, not self-intersecting ({meshcheck.report_text(meshcheck.mesh_report(m))})")

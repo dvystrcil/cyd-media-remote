@@ -75,7 +75,8 @@ Download STL works from the viewer.
 
 `cad/stand_fc.py` builds it and checks it: the fit of the screws, nuts and board, overhangs, and a clean mesh. It writes
 `stand.stl`, `stand.step` and `stand.FCStd` to `~/Documents/cyd-media-remote` (`STAND_OUT`), and exits non-zero if a
-check fails. It uses the printing helpers from [vt350](https://github.com/dvystrcil/vt350) (`VT350_REPO`). With LCDwiki's
+check fails. It uses [Print Preflight](https://github.com/dvystrcil/fc-print-preflight) 0.8.0 or newer (`PRINT_PREFLIGHT`), and the
+cast look and the print profile from [vt350](https://github.com/dvystrcil/vt350) (`VT350_REPO`). With LCDwiki's
 board model ([ES3C28P_3D.zip](https://www.lcdwiki.com/res/ES3C28P/ES3C28P_3D.zip), unzipped to
 `$STAND_OUT/vendor/`) it also builds the assembly. Run `cad/cyd_colours_fc.py` once first if you want it coloured.
 

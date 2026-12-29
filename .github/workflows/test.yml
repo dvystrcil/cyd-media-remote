@@ -16,3 +16,5 @@ jobs:
         run: g++ -std=c++17 -Wall -Werror -Isrc test/test_saver.cpp -o test_saver && ./test_saver
       - name: Host bridge (host/cyd-eq.py)
         run: python3 -m unittest discover -v -s host/tests
+      - name: The model scripts use Print Preflight from its own repository
+        run: python3 -m unittest discover -v -s cad/tests

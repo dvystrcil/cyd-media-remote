@@ -3,7 +3,7 @@
 #
 # Run (FreeCAD 1.x):  ~/.claude/scripts/heavy-run.sh $APP freecadcmd $PWD/cad/kbclip_gauge_fc.py
 # Writes kbclip-gauge.stl and kbclip-gauge-report.txt to ~/Documents/cyd-media-remote (STAND_OUT); exits non-zero if a
-# check fails. Uses the vt350 helpers (VT350_REPO, default ~/Code/vt350).
+# check fails. Uses Print Preflight 0.8.0 or newer (PRINT_PREFLIGHT, default ~/Code/fc-print-preflight).
 #
 # Keyboard (Microsoft Natural Ergonomic 4000 v1), the back edge behind PrtScn/ScrLk, owner's measurements 2026-12-04:
 #   15.63 mm thick (callipers), measured 12 mm in from the back edge; the back edge has a gap under it (card test);
@@ -26,8 +26,7 @@ import FreeCAD as App
 import Part
 import Mesh
 
-VT350 = os.environ.get("VT350_REPO", os.path.expanduser("~/Code/vt350"))
-sys.path.insert(0, os.path.join(VT350, "platform/freecad"))
+sys.path.insert(0, os.environ.get("PRINT_PREFLIGHT", os.path.expanduser("~/Code/fc-print-preflight")))
 
 V = App.Vector
 UP = V(0, 0, 1)
@@ -127,9 +126,7 @@ def gauge(gap, notches):
 
 
 try:
-    import printchamfer as pc
-    import floating
-    import meshcheck
+    from print_preflight.chain import floating, meshcheck, printchamfer as pc
     import MeshPart
 
     parts = []
