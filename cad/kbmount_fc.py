@@ -15,8 +15,8 @@
 # The assembly is the build guide for fc-viewer / fc-gallery (fc-viewer#24): its tree is the sub-assemblies, every part
 # to buy or print has a BOM string (the viewer's parts list; also kbmount-parts.txt), the fasteners are the Fasteners
 # workbench's ISO 7380-1 / ISO 4032 parts, and ExplodeDirection vectors make the explode slider take it apart in order
-# (annotate_build, check_explode). Needs the vt350 helpers
-# (VT350_REPO, default ~/Code/vt350, at or after 3bb060f: the leg's history needs platform/freecad/paramdoc.py, vt350#402);
+# (annotate_build, check_explode). Needs Print Preflight 0.8.0 or newer (PRINT_PREFLIGHT,
+# default ~/Code/fc-print-preflight), and vt350's cast pass and print profile (VT350_REPO, default ~/Code/vt350);
 # the assembly uses LCDwiki's board STEP at
 # $STAND_OUT/vendor/ES3C28P_3D.step.
 #
@@ -56,7 +56,7 @@ import Mesh
 HERE = os.path.dirname(os.path.abspath(__file__))
 VT350 = os.environ.get("VT350_REPO", os.path.expanduser("~/Code/vt350"))
 sys.path.insert(0, HERE)
-sys.path.insert(0, os.path.join(VT350, "platform/freecad"))   # printchamfer, teardrop, floating, meshcheck, paramdoc
+sys.path.insert(0, os.environ.get("PRINT_PREFLIGHT", os.path.expanduser("~/Code/fc-print-preflight")))
 sys.path.insert(0, os.path.join(VT350, "cad/passes"))
 os.environ["LITE86_AS_LIB"] = "1"
 
@@ -422,7 +422,7 @@ LEG_PARAMS = {
 
 def leg_body(doc):
     """The leg's sheet, sketches and features in doc (model frame); -> the Body."""
-    import paramdoc as pd
+    from print_preflight.chain import paramdoc as pd
     P = pd.params(doc, LEG_PARAMS)
     foot_z = P.PAD_H - P.PAD_RECESS
     foot_top = foot_z + P.FOOT_T
@@ -524,10 +524,7 @@ def joint_nut_bodies():
 
 
 try:
-    import printchamfer as pc
-    import teardrop as td  # noqa: F811 (also used by leg_raw)
-    import floating
-    import meshcheck
+    from print_preflight.chain import floating, meshcheck, printchamfer as pc, teardrop as td  # noqa: F811 (td: also used by leg_raw)
     import MeshPart
     import lite86_dock_cast as LC
 
